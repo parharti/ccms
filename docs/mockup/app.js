@@ -377,6 +377,11 @@
     if (!screened) return `<span class="state-chip">${c.not_evaluated} not screened</span>`;
     return `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${c.eligible || 0}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${c.needs_review || 0}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${c.not_eligible || 0}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
   }
+  function reasonTag(c) {
+    if (c.review_tag) return tag(c.review_tag, c.review_note);
+    const why = c.evaluations.filter((e) => e.is_essential && e.result === 'needs_review').map((e) => CRIT_NAME[e.criterion_type]);
+    return `<span class="chip" style="height:22px;font-size:12px">Check: ${esc(why.join(', ') || 'details')}</span>`;
+  }
   function homeHTML() {
     const all = S.profiles.flatMap((p) => p.candidates);
     const c = countBy(all);
@@ -387,6 +392,7 @@
     const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
     const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
     const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 6);
+    const waiting = S.profiles.flatMap((p) => p.candidates.filter((c) => c.status === 'needs_review').map((c) => ({ c, p }))).sort((x, y) => (y.c.suitability_score ?? -1) - (x.c.suitability_score ?? -1));
     return `<div class="stack-lg">
       <div class="home-head"><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">Sunday, 22 November 2026</p></div>
       <div class="kpis">
@@ -414,6 +420,28 @@
           </button></li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
         </section>
       </div>
+      <div class="home-grid-2">
+        <section class="card">
+          <div class="card-head"><h3 class="card-title">${icon('chart')}Results by job profile</h3>
+            <span class="legend small"><span><i style="background:var(--success)"></i>Eligible</span><span><i style="background:var(--warning)"></i>Needs review</span><span><i style="background:var(--danger)"></i>Not eligible</span></span></div>
+          <ul class="rbars">${S.profiles.map((p) => {
+            const cc = countBy(p.candidates);
+            const e = cc.eligible || 0, r = cc.needs_review || 0, x = cc.not_eligible || 0, done = e + r + x;
+            const seg = (v, k, l) => (v ? `<i style="width:${(100 * v) / done}%;background:var(--${k})" title="${v} ${l}"></i>` : '');
+            return `<li><button class="rbar-row" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
+              <span class="rbar-name"><b>${esc(p.title)}</b><small>${done ? `${done} screened` : p.candidates.length ? `${p.candidates.length} not screened` : 'No candidates yet'}</small></span>
+              ${done ? `<span class="rbar" aria-hidden="true">${seg(e, 'success', 'eligible')}${seg(r, 'warning', 'need review')}${seg(x, 'danger', 'not eligible')}</span>
+                <span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${e}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${r}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${x}</span></span>` : '<span class="rbar rbar-empty" aria-hidden="true"></span><span class="small muted">—</span>'}
+            </button></li>`; }).join('')}</ul>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3 class="card-title">${icon('warn', 'review')}Waiting for manual review</h3>${waiting.length ? `<button class="btn-link" type="button" data-act="kpi" data-k="needs_review">View all ${icon('arrow', 'ic-sm')}</button>` : ''}</div>
+          ${waiting.length ? `<ul class="wlist">${waiting.slice(0, 5).map(({ c, p }) => `<li><button class="wrow" type="button" data-act="open-cand-in" data-pid="${p.id}" data-cid="${c.id}">
+            <span class="wrow-main"><b>${esc(c.name)}</b><small>${esc(p.title)}</small></span>
+            <span class="wrow-tag">${reasonTag(c)}</span>
+            <span class="act-cta">Review${icon('arrow', 'ic-sm')}</span></button></li>`).join('')}</ul>` : `<div class="empty"><div class="empty-ic">${icon('ok')}</div><p class="small muted">Nobody is waiting for manual review.</p></div>`}
+        </section>
+      </div>
     </div>`;
   }
 
@@ -433,10 +461,13 @@
     : `<label class="drop ${big ? 'drop-big' : ''}" data-drop="jd"><div class="slot-ic">${icon('upload')}</div><strong>Drop the JD PDF here</strong><span class="small muted">One job profile is created per post in the JD.</span><span class="slot-browse">Browse</span><input type="file" hidden accept="application/pdf" data-file="jd"></label>`;
   function profilesHTML() {
     return `<div class="stack-lg">
-      <div class="page-head"><div><h2>Job profiles</h2><p>Posts, criteria and age relaxation rules come from the JD you upload.</p></div></div>
+      <div class="page-head"><div><h2>Job profiles</h2><p>Posts, criteria and age relaxation rules come from the JD you upload.</p></div>
+        ${S.profiles.length ? `<div class="seg" role="group" aria-label="Layout"><button type="button" data-act="prof-view" data-v="cards" aria-pressed="${(UI.profView || 'cards') === 'cards'}">${icon('dashboard', 'ic-sm')}Cards</button><button type="button" data-act="prof-view" data-v="list" aria-pressed="${UI.profView === 'list'}">${icon('table', 'ic-sm')}List</button></div>` : ''}</div>
       ${UI.jdError && !$('#jd-modal') ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
       ${UI.jdResult ? `<div class="note note-success">${icon('ok')}<div>${esc(UI.jdResult.text)}${UI.jdResult.warnings.length ? `<ul style="padding-left:18px;margin-top:4px" class="review">${UI.jdResult.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div></div>` : ''}
-      ${S.profiles.length ? `<div class="pgrid">${S.profiles.map((p) => `
+      ${S.profiles.length && UI.profView === 'list' ? `<section class="card" style="overflow:hidden"><div class="tbl-wrap"><table class="tbl tbl-rows"><thead><tr><th>Post</th><th>Candidates</th><th style="width:28%">Results</th><th>Status</th><th></th></tr></thead><tbody>
+        ${S.profiles.map((p) => `<tr data-act="open-profile" data-pid="${p.id}"><td class="nowrap"><button class="cell-link" type="button" data-act="open-profile" data-pid="${p.id}">${esc(p.title)}</button><div class="cell-sub">${esc(p.method_of_recruitment || '')}</div></td><td class="strong num">${p.candidates.length}</td><td>${p.candidates.length ? distBar(p, true) : '<span class="muted">—</span>'}</td><td>${profileState(p)}</td><td class="r"><span class="act-cta">Open${icon('arrow', 'ic-sm')}</span></td></tr>`).join('')}
+        </tbody></table></div></section>` : S.profiles.length ? `<div class="pgrid">${S.profiles.map((p) => `
         <article class="card pcard" data-act="open-profile" data-pid="${p.id}" tabindex="0" role="link" aria-label="Open ${esc(p.title)}">
           <div style="min-width:0"><h3>${esc(p.title)}</h3>${p.method_of_recruitment ? `<p class="small muted" style="margin-top:2px">${esc(p.method_of_recruitment)}</p>` : ''}</div>
           <div class="row">
@@ -548,50 +579,55 @@
   const TYPE_IC = { age: 'calendar', education: 'award', experience: 'briefcase', skill: 'sliders', other: 'tag' };
   // Step 1 has ONE save: criterion edits, a new criterion and the scoring rules are all saved together.
   const step1Dirty = (p) => !!(UI.crit.editing || UI.crit.adding || UI.rulesDirty[p.id]);
+  // Bottom of the Summary card: Confirm criteria, or the single Save / Discard while anything is unsaved.
   function confirmBarHTML(p) {
-    const must = p.criteria.filter((x) => x.is_essential).length;
     if (step1Dirty(p)) {
       const tot = rulesTotal(rulesDraft(p));
       const bad = UI.rulesDirty[p.id] && tot !== 100;
-      return `<div class="card confirm-bar dirty" id="confirm-bar"><span class="small strong">${bad ? `<span class="fail">Scoring marks add up to ${tot}. They must total 100.</span>` : 'You have unsaved changes.'}</span>
-        <span class="row"><button class="btn btn-ghost" type="button" data-act="step1-discard">Discard</button><button class="btn btn-primary" type="button" data-act="step1-save" ${bad ? 'disabled' : ''}>${icon('save')}Save changes</button></span></div>`;
+      return `<div class="sum-foot dirty" id="confirm-bar"><p class="small strong">${bad ? `<span class="fail">Scoring marks add up to ${tot}. They must total 100.</span>` : 'You have unsaved changes.'}</p>
+        <div class="row" style="flex-wrap:nowrap"><button class="btn btn-ghost" type="button" data-act="step1-discard">Discard</button><button class="btn btn-primary" style="flex:1" type="button" data-act="step1-save" ${bad ? 'disabled' : ''}>${icon('save')}Save changes</button></div></div>`;
     }
-    return `<div class="card confirm-bar" id="confirm-bar"><span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
-      <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button></div>`;
+    return `<div class="sum-foot" id="confirm-bar"><button class="btn btn-primary" style="width:100%" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button></div>`;
   }
   function step1HTML(p) {
     const d = rulesDraft(p);
     const c = UI.crit;
+    const must = p.criteria.filter((x) => x.is_essential && !(x.type === 'skill' && x.required_match_percentage == null)).length;
     const numField = (key, labelText, hintText, step) => `<label class="field"><span class="label">${labelText}</span><input class="input" type="number" min="0" step="${step || 1}" value="${esc(d[key])}" data-rule="${key}"><span class="hint">${hintText}</span></label>`;
-    const markRow = (name, key, idx) => `<li>${idx == null ? `<span class="name">${esc(name)}</span>` : `<input class="input input-sm" style="flex:1;min-width:0" value="${esc(name)}" placeholder="Field name, e.g. Problem solving" data-comp-name="${idx}" aria-label="Field name">`}
+    const markRow = (name, key, idx) => `<li>${idx == null ? `<span class="name">${esc(name)}</span>` : `<input class="input input-sm" style="flex:1;min-width:0" value="${esc(name)}" placeholder="Field name" data-comp-name="${idx}" aria-label="Field name">`}
       <input class="input input-sm num" type="number" min="0" max="100" value="${esc(idx == null ? d[key] : d.comps[idx].weight)}" ${idx == null ? `data-rule="${key}"` : `data-comp-w="${idx}"`} aria-label="${esc(name || 'Field')} marks">
       ${idx == null ? '<span style="width:32px"></span>' : `<button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="comp-remove" data-i="${idx}" aria-label="Remove ${esc(name)}">${icon('trash', 'ic-sm')}</button>`}</li>`;
-    return `<div class="stack" style="max-width:920px">
-      <div class="row-between">
-        <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Must-have criteria decide eligibility; the rest only rank. <button class="btn-link" type="button" data-act="help" data-topic="rules">How this works</button></p></div>
-        <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" ${c.adding ? 'disabled' : ''}>${icon('plus')}Add criterion</button>
-      </div>
-      ${p.base_age_min != null ? `<div class="note note-info" style="padding:10px 14px">${icon('calendar')}<span>Base age range <span class="strong">${p.base_age_min}–${p.base_age_max}</span>${p.age_relaxation_rules.length ? ` · relaxation applies automatically (${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')})` : ''}</span></div>` : ''}
-      ${c.adding ? `<div class="card card-pad editing">${critFormHTML(c.newc, 'new')}</div>` : ''}
-      ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad editing">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
-      ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
-      <details class="card adv" id="adv-rules" ${UI.advOpen ? 'open' : ''}>
-        <summary><span class="card-title">${icon('sliders')}Advanced scoring rules</span><span class="small muted">Tolerance, strong-candidate threshold and scoring marks</span></summary>
-        <div class="adv-body stack">
-          <div class="grid2">
-            ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
-            ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance and at least this skills match → tagged “Strong candidate, with exception”.')}
-          </div>
+    const marks = [['Skills', p.weight_skills], ['Desirable', p.weight_desirable], ...p.competencies.map((x) => [x.name.split(' ')[0].replace(/[^A-Za-z]/g, ''), x.weight])];
+    return `<div class="split">
+      <section class="stack" style="min-width:0">
+        <div class="row-between">
+          <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Must-have criteria decide eligibility; the rest only rank. <button class="btn-link" type="button" data-act="help" data-topic="rules">How this works</button></p></div>
+          <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" ${c.adding ? 'disabled' : ''}>${icon('plus')}Add criterion</button>
+        </div>
+        ${c.adding ? `<div class="card card-pad editing">${critFormHTML(c.newc, 'new')}</div>` : ''}
+        ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad editing">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
+        ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
+      </section>
+      <aside class="card side-card sum-card" aria-label="Summary">
+        <h3 class="card-title">Summary</h3>
+        <dl class="sum-list">
+          <div><dt>${icon('calendar', 'ic-sm')}Age range</dt><dd>${p.base_age_min != null ? `${p.base_age_min}–${p.base_age_max} years` : '—'}${p.age_relaxation_rules.length ? `<small>Relaxation: ${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')}</small>` : ''}</dd></div>
+          <div><dt>${icon('shield', 'ic-sm')}Must-have</dt><dd>${must} of ${plural(p.criteria.length, 'criterion', 'criteria')}<small>Failing one means not eligible</small></dd></div>
+          <div><dt>${icon('sliders', 'ic-sm')}Scoring rules</dt><dd>${p.experience_tolerance_years}-year tolerance · ${p.exception_skills_threshold}% for “strong”<small class="num">${marks.map(([n, w]) => `${esc(n)} ${w}`).join(' · ')}</small></dd></div>
+        </dl>
+        <button class="btn btn-secondary btn-sm" type="button" data-act="rules-toggle" aria-expanded="${!!UI.advOpen}" aria-controls="adv-rules">${icon(UI.advOpen ? 'x' : 'edit', 'ic-sm')}${UI.advOpen ? 'Close rules' : 'Edit rules'}</button>
+        ${UI.advOpen ? `<div class="adv-inline stack" id="adv-rules">
+          ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
+          ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance and at least this skills match → tagged “Strong candidate, with exception”.')}
           <div class="stack" style="gap:8px">
-            <div class="row-between"><p class="small strong">Scoring marks (total must be 100)</p>${rulesTotalHTML(d)}</div>
+            <div class="row-between"><p class="small strong">Scoring marks</p>${rulesTotalHTML(d)}</div>
             <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
             <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
           </div>
-          <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Show results ranked by suitability score (best first) by default</label>
-          <p class="xs muted">Saved with the button at the bottom of the page. Changes apply to existing results straight away.</p>
-        </div>
-      </details>
-      ${confirmBarHTML(p)}
+          <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Rank results by suitability score by default</label>
+        </div>` : ''}
+        ${confirmBarHTML(p)}
+      </aside>
     </div>`;
   }
   function critViewHTML(cr) {
@@ -1466,11 +1502,12 @@
   function settingsHTML() {
     const t = UI.tmpl;
     const canSave = t && t.name.trim() && t.headers && t.map.external_id && t.patterns.trim();
-    return `<div class="stack-lg" style="max-width:720px">
-      <div class="page-head"><div><h2>Preferences</h2><p>Your account and department sheet templates.</p></div></div>
-      <section class="card card-pad stack"><h2 class="card-title">${icon('mail')}Account</h2>
-        <div class="row" style="gap:12px"><span class="avatar">${initials()}</span><div><p class="small strong">${esc(displayName())}</p><p class="small muted">${esc(USER.email)} · HR reviewer</p></div></div></section>
-      <section class="card card-pad stack">
+    const sec = UI.prefTab || 'account';
+    const SECS = [['account', 'mail', 'Account'], ['templates', 'sheet', 'Department templates'], ['about', 'info', 'About']];
+    const panels = {
+      account: `<section class="card card-pad stack"><h2 class="card-title">${icon('mail')}Account</h2>
+        <div class="row" style="gap:12px"><span class="avatar">${initials()}</span><div><p class="small strong">${esc(displayName())}</p><p class="small muted">${esc(USER.email)} · HR reviewer</p></div></div></section>`,
+      templates: `<section class="card card-pad stack">
         <div class="row-between"><h2 class="card-title">${icon('sheet')}Department templates</h2>${t ? '' : `<button class="btn btn-secondary btn-sm" type="button" data-act="tmpl-new">${icon('plus', 'ic-sm')}New template</button>`}</div>
         <p class="small muted">A template tells the system how a department's candidate sheet is laid out, so each department can keep its own column names.</p>
         <ul class="stack" style="list-style:none;padding:0;gap:8px">${S.templates.map((x) => `<li class="tmpl"><div style="min-width:0"><p class="small strong">${esc(x.name)}</p><p class="small muted">${x.evidence_mode === 'declared_primary' ? 'Application data + resume are the evidence' : 'Uploaded documents are the proof'}${x.description ? ` · ${esc(x.description)}` : ''}</p></div><button class="btn btn-ghost btn-icon" type="button" data-act="tmpl-delete" data-id="${x.id}" title="Delete template" aria-label="Delete ${esc(x.name)}">${icon('trash')}</button></li>`).join('')}</ul>
@@ -1485,8 +1522,15 @@
             <label class="field"><span class="label">What counts as evidence?</span><select class="select" style="width:100%" data-tm="evidence"><option value="declared_primary" ${t.evidence === 'declared_primary' ? 'selected' : ''}>Application data + resume (no proof documents collected)</option><option value="documents_primary" ${t.evidence === 'documents_primary' ? 'selected' : ''}>Uploaded certificates and letters are the proof</option></select></label>` : ''}
           <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button" data-act="tmpl-cancel">Cancel</button><button class="btn btn-primary" type="button" data-act="tmpl-save" id="tm-save" ${canSave ? '' : 'disabled'}>Save template</button></div>
         </div>` : ''}
-      </section>
-      <section class="card card-pad stack"><h2 class="card-title">${icon('info')}About</h2><p class="small muted">RecruitAI Validator is DIC's automated recruitment screening system. It parses job descriptions (PDF or Word) into structured criteria, extracts candidate data from uploaded documents, runs AI-assisted eligibility screening, and lets HR review, override, and export final results.</p></section>
+      </section>`,
+      about: `<section class="card card-pad stack"><h2 class="card-title">${icon('info')}About</h2><p class="small muted">RecruitAI Validator is DIC's automated recruitment screening system. It parses job descriptions (PDF or Word) into structured criteria, extracts candidate data from uploaded documents, runs AI-assisted eligibility screening, and lets HR review, override, and export final results.</p></section>`,
+    };
+    return `<div class="stack-lg">
+      <div class="page-head"><div><h2>Preferences</h2><p>Your account and department sheet templates.</p></div></div>
+      <div class="pref-grid">
+        <nav class="pref-nav" aria-label="Preferences sections">${SECS.map(([k, ic, l]) => `<button type="button" data-act="pref-tab" data-t="${k}" ${sec === k ? 'aria-current="page"' : ''}>${icon(ic, 'ic-sm')}${l}</button>`).join('')}</nav>
+        <div style="min-width:0">${panels[sec]}</div>
+      </div>
     </div>`;
   }
 
@@ -1522,6 +1566,10 @@
       case 'open-report': UI.report = el.dataset.kind; go('report'); break;
       case 'print': toast('Opens the print dialog', 'In the app this prints the report or saves it as a PDF.', 'info'); break;
       case 'open-doc': toast('Opens the document', 'In the app the cited PDF opens in a new tab.', 'info'); break;
+      case 'rules-toggle': UI.advOpen = !UI.advOpen; renderPage(); { const b = $('[data-act="rules-toggle"]'); if (b) b.focus(); } break;
+      case 'prof-view': UI.profView = el.dataset.v; renderPage(); break;
+      case 'pref-tab': UI.prefTab = el.dataset.t; renderPage(); { const b = $(`[data-act="pref-tab"][data-t="${el.dataset.t}"]`); if (b) b.focus(); } break;
+      case 'open-cand-in': UI.pid = el.dataset.pid; UI.cid = el.dataset.cid; go('candidate'); break;
       case 'open-jd': closeMenus(); openJDUpload(); break;
       case 'delete-profile': {
         e.stopPropagation();
