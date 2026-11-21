@@ -67,6 +67,7 @@
     filedown: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     board: '<path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/>',
     table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     chevdown: '<path d="m6 9 6 6 6-6"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     bug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/>',
@@ -105,7 +106,7 @@
       tf: {}, rf: { status: undefined, ranked: null, gov: false, run: 'all' },
       crit: { adding: false, editing: null, draft: null, newc: null }, rules: {}, rulesSaved: {},
       override: { open: false, status: 'eligible', reason: '' }, screenError: null, tmpl: null,
-      jdResult: null, jdError: null, jdBusy: false, jdNames: [], viewPick: {}, pass2: {}, fetchProg: {}, filtersOpen: false, advOpen: false, loginError: null, freshCandidate: false, fetchError: {},
+      jdResult: null, jdError: null, jdBusy: false, jdNames: [], rulesDirty: {}, viewPick: {}, pass2: {}, fetchProg: {}, filtersOpen: false, advOpen: false, loginError: null, freshCandidate: false, fetchError: {},
     };
     const first = M.rankCandidates(p2.candidates).find((c) => c.status === 'eligible' && c.gov_tag) || p2.candidates[0];
     UI.cid = first.id;
@@ -221,15 +222,11 @@
         <div class="sb-foot">
           <div class="sb-user"><div class="avatar" aria-hidden="true">HR</div><div class="sb-user-text"><strong>hr.desk</strong><span>hr.desk@dic.gov.in</span></div></div>
           <a class="sb-link" href="#settings" data-nav="settings" title="Preferences">${icon('settings')}<span class="sb-label">Preferences</span></a>
+          <button class="sb-link" type="button" data-act="theme" id="theme-btn"></button>
           <a class="sb-link danger" href="#login" title="Sign out">${icon('logout')}<span class="sb-label">Sign out</span></a>
         </div>
       </aside>
       <div class="main">
-        <header class="topbar">
-          <div class="topbar-text"><h1 id="tb-title"></h1><p id="tb-sub"></p></div>
-          <span class="conn">Connected</span>
-          <button class="btn btn-ghost btn-icon" type="button" data-act="theme" id="theme-btn"></button>
-        </header>
         <main class="content" id="page"></main>
       </div>
     </div>`;
@@ -237,9 +234,8 @@
   function paintTheme() {
     const b = $('#theme-btn'); if (!b) return;
     const d = isDark();
-    b.innerHTML = icon(d ? 'sun' : 'moon');
+    b.innerHTML = `${icon(d ? 'sun' : 'moon')}<span class="sb-label">${d ? 'Light mode' : 'Dark mode'}</span>`;
     b.title = d ? 'Switch to light mode' : 'Switch to dark mode';
-    b.setAttribute('aria-label', b.title);
   }
 
   /* ======================================================================
@@ -256,11 +252,11 @@
     $$('#mock-bar a').forEach((a) => { if (a.dataset.mock === r) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (r === 'login') { Dots.stop(); $('#root').innerHTML = loginHTML(); Dots.start(); return; }
     Dots.stop();
+    if (r === 'results') { UI.step[UI.pid] = 3; UI.viewPick[UI.pid] = 'table'; location.replace('#profile'); return; }
     if (r === 'report') { $('#root').innerHTML = reportHTML(); window.scrollTo(0, 0); return; }
     if (!$('#shell')) $('#root').innerHTML = shellHTML();
     paintTheme();
-    $('#tb-title').textContent = TITLES[r][0];
-    $('#tb-sub').textContent = TITLES[r][1];
+    document.title = `${TITLES[r][0]} · RecruitAI`;
     const nav = r === 'dashboard' ? 'dashboard' : r === 'settings' ? 'settings' : 'profiles';
     $$('.sb-link[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (entering && r === 'profile') UI.prompted[UI.pid] = false;
@@ -346,25 +342,56 @@
   /* ======================================================================
      Dashboard
      ====================================================================== */
+  // "What to do next": one action card per thing that needs HR, newest work first.
+  function nextActions() {
+    const acts = [];
+    S.profiles.forEach((p) => {
+      const c = countBy(p.candidates), fs = fetchStatus(p);
+      const active = p.runs.find(isActive), resumable = p.runs.find((r) => r.remaining_candidates);
+      const outdated = p.candidates.filter((x) => x.results_outdated).length;
+      if (active) acts.push({ p, n: active.total_candidates - active.processed_count, what: 'candidates being screened now', cta: 'Watch', ic: 'loader', step: 3 });
+      else if (resumable) acts.push({ p, n: resumable.remaining_candidates, what: 'not reached by a stopped screening', cta: 'Continue', ic: 'play', step: 3 });
+      if (c.not_evaluated && !active) acts.push({ p, n: c.not_evaluated, what: 'candidates not screened', cta: 'Screen now', ic: 'play', step: 3 });
+      if (fs.shortlisted_waiting) acts.push({ p, n: fs.shortlisted_waiting, what: 'shortlisted candidates need their resume', cta: 'Fetch resumes', ic: 'filedown', step: 3 });
+      if (outdated && !active) acts.push({ p, n: outdated, what: 'results are outdated after a criteria edit', cta: 'Re-screen', ic: 'rotate', step: 3 });
+      if (c.needs_review) acts.push({ p, n: c.needs_review, what: 'candidates need manual review', cta: 'Review', ic: 'warn', step: 3, filter: 'needs_review' });
+      if (!p.candidates.length) acts.push({ p, n: null, what: 'Confirm the criteria and upload candidates', cta: 'Set up', ic: 'upload', step: 1 });
+    });
+    return acts;
+  }
+  function kpiTarget(status) {
+    const withIt = S.profiles.map((p) => [p, p.candidates.filter((c) => c.status === status).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+    return withIt;
+  }
   function dashboardHTML() {
     const all = S.profiles.flatMap((p) => p.candidates);
     const c = countBy(all);
     const screened = (c.eligible || 0) + (c.needs_review || 0) + (c.not_eligible || 0);
     const pct = (n) => (screened ? `${Math.round((100 * n) / screened)}%` : '—');
     const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => b.r.t - a.r.t);
-    const kpi = (ic, cls, label, n, sub) => `<div class="kpi"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></div>`;
+    const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
+    const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
+    const acts = nextActions();
     return `<div class="stack-lg">
+      <div class="page-head"><div><h2>Dashboard</h2><p>What needs you today, across every job profile.</p></div></div>
       <div class="kpis">
-        ${kpi('briefcase', '', 'Job profiles', S.profiles.length, 'All job profiles')}
-        ${kpi('users', '', 'Candidates', all.length, `<span class="num">${c.not_evaluated || 0}</span> not screened yet`)}
-        ${kpi('ok', 'pass', 'Eligible', c.eligible || 0, `<span class="num">${pct(c.eligible || 0)}</span> of screened`)}
-        ${kpi('warn', 'review', 'Needs manual review', c.needs_review || 0, `<span class="num">${pct(c.needs_review || 0)}</span> of screened`)}
-        ${kpi('no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened`)}
+        ${kpi('profiles', 'briefcase', '', 'Job profiles', S.profiles.length, 'Open job profiles →')}
+        ${kpi('candidates', 'users', '', 'Candidates', all.length, `<span class="num">${c.not_evaluated || 0}</span> not screened yet`)}
+        ${kpi('eligible', 'ok', 'pass', 'Eligible', c.eligible || 0, `<span class="num">${pct(c.eligible || 0)}</span> of screened · ${where('eligible')}`)}
+        ${kpi('needs_review', 'warn', 'review', 'Needs manual review', c.needs_review || 0, where('needs_review'))}
+        ${kpi('not_eligible', 'no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened`)}
       </div>
+      <section class="stack">
+        <h3 class="sec-title">What to do next</h3>
+        ${acts.length ? `<div class="acts">${acts.slice(0, 6).map((a) => `<button class="card act-card" type="button" data-act="dash-go" data-pid="${a.p.id}" data-step="${a.step}" ${a.filter ? `data-filter="${a.filter}"` : ''}>
+          <span class="act-ic">${icon(a.ic, a.ic === 'loader' ? 'spin' : '')}</span>
+          <span class="act-text">${a.n != null ? `<b class="num">${a.n}</b> ` : ''}${a.what}<small>${esc(a.p.title)}</small></span>
+          <span class="act-cta">${a.cta}${icon('arrow', 'ic-sm')}</span></button>`).join('')}</div>` : `<div class="card empty"><div class="empty-ic">${icon('ok')}</div><p class="strong">You're all caught up</p><p class="small muted">Nothing needs your attention right now.</p></div>`}
+      </section>
       <section class="card">
         <div class="card-head"><h2 class="card-title">${icon('play')}Previous screening runs</h2><span class="xs muted">Newest first</span></div>
         ${runs.length === 0 ? `<div class="empty"><div class="empty-ic">${icon('play')}</div><p class="strong">No screening runs yet</p><p class="small muted">Upload candidates to a job profile and run screening to see results here.</p><a class="btn-link" href="#profiles">Go to Job Profiles ${icon('arrow', 'ic-sm')}</a></div>` : `
-        <ul class="runs">${runs.map(({ r, p }) => `<li><button class="run" type="button" data-act="open-profile" data-pid="${p.id}">
+        <ul class="runs">${runs.map(({ r, p }) => `<li><button class="run" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
           <div style="min-width:0"><p class="run-title">${esc(p.title)}</p><p class="run-meta num">${r.started_at} · ${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` <span class="fail">· ${r.failed_count} failed</span>` : ''}</p></div>
           ${isActive(r) ? `<span class="mini-bar" aria-hidden="true"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : '<span></span>'}
           <span class="row">${badge(r.status)}${icon('chev', 'muted')}</span></button></li>`).join('')}</ul>`}
@@ -456,8 +483,7 @@
         <div class="page-head">
           <div><h2>${esc(p.title)}</h2><p>${esc(p.method_of_recruitment || 'Job profile')}${p.pay_scale ? ` · ${esc(p.pay_scale)}` : ''}${p.candidates.length ? ` · ${plural(p.candidates.length, 'candidate')}` : ''}</p></div>
           <div class="row">
-            <button class="btn btn-secondary" type="button" data-act="open-results" data-pid="${p.id}">${icon('chart')}Full report</button>
-            <div class="menu-wrap"><button class="btn btn-secondary" type="button" data-act="menu-toggle" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">More actions${icon('chevdown', 'ic-sm')}</button><div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden></div></div>
+            <div class="menu-wrap"><button class="btn btn-secondary" type="button" data-act="menu-toggle" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">${icon('more')}More actions</button><div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden></div></div>
           </div>
         </div>
       </div>
@@ -466,7 +492,6 @@
           <span class="tab-ind" aria-hidden="true"></span>
           ${STEPS.map(([n, l]) => `<button class="tab" role="tab" type="button" data-act="step" data-n="${n}" aria-selected="${step === n}" ${reachable(n) ? '' : 'disabled title="Upload candidates first"'}><span class="step ${step > n || (n < 3 && p.candidates.length && step !== n) ? 'done' : ''}">${step > n || (n < 3 && p.candidates.length && step !== n) ? icon('check') : n}</span>${l}</button>`).join('')}
         </div>
-        <p class="small muted">${STEP_INSTRUCTIONS[step]}</p>
       </div>
       ${step === 1 ? step1HTML(p) : step === 2 ? step2HTML(p) : step3HTML(p)}
     </div>`;
@@ -491,23 +516,34 @@
   const rulesTotal = (d) => (Number(d.wS) || 0) + (Number(d.wD) || 0) + d.comps.reduce((a, c) => a + (Number(c.weight) || 0), 0);
   function rulesTotalHTML(d) { const t = rulesTotal(d); return `<span class="small strong num ${t === 100 ? 'pass' : 'fail'}" id="rules-total">${t} / 100</span>`; }
   const TYPE_IC = { age: 'calendar', education: 'award', experience: 'briefcase', skill: 'sliders', other: 'tag' };
+  // Step 1 has ONE save: criterion edits, a new criterion and the scoring rules are all saved together.
+  const step1Dirty = (p) => !!(UI.crit.editing || UI.crit.adding || UI.rulesDirty[p.id]);
+  function confirmBarHTML(p) {
+    const must = p.criteria.filter((x) => x.is_essential).length;
+    if (step1Dirty(p)) {
+      const tot = rulesTotal(rulesDraft(p));
+      const bad = UI.rulesDirty[p.id] && tot !== 100;
+      return `<div class="card confirm-bar dirty" id="confirm-bar"><span class="small strong">${bad ? `<span class="fail">Scoring marks add up to ${tot}. They must total 100.</span>` : 'You have unsaved changes.'}</span>
+        <span class="row"><button class="btn btn-ghost" type="button" data-act="step1-discard">Discard</button><button class="btn btn-primary" type="button" data-act="step1-save" ${bad ? 'disabled' : ''}>${icon('save')}Save changes</button></span></div>`;
+    }
+    return `<div class="card confirm-bar" id="confirm-bar"><span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
+      <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button></div>`;
+  }
   function step1HTML(p) {
     const d = rulesDraft(p);
     const c = UI.crit;
-    const must = p.criteria.filter((x) => x.is_essential).length;
     const numField = (key, labelText, hintText, step) => `<label class="field"><span class="label">${labelText}</span><input class="input" type="number" min="0" step="${step || 1}" value="${esc(d[key])}" data-rule="${key}"><span class="hint">${hintText}</span></label>`;
     const markRow = (name, key, idx) => `<li>${idx == null ? `<span class="name">${esc(name)}</span>` : `<input class="input input-sm" style="flex:1;min-width:0" value="${esc(name)}" placeholder="Field name, e.g. Problem solving" data-comp-name="${idx}" aria-label="Field name">`}
       <input class="input input-sm num" type="number" min="0" max="100" value="${esc(idx == null ? d[key] : d.comps[idx].weight)}" ${idx == null ? `data-rule="${key}"` : `data-comp-w="${idx}"`} aria-label="${esc(name || 'Field')} marks">
       ${idx == null ? '<span style="width:32px"></span>' : `<button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="comp-remove" data-i="${idx}" aria-label="Remove ${esc(name)}">${icon('trash', 'ic-sm')}</button>`}</li>`;
-    const total = rulesTotal(d);
     return `<div class="stack" style="max-width:920px">
       <div class="row-between">
         <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Must-have criteria decide eligibility; the rest only rank. <button class="btn-link" type="button" data-act="help" data-topic="rules">How this works</button></p></div>
-        <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" aria-expanded="${c.adding}">${icon('plus')}Add criterion</button>
+        <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" ${c.adding ? 'disabled' : ''}>${icon('plus')}Add criterion</button>
       </div>
       ${p.base_age_min != null ? `<div class="note note-info" style="padding:10px 14px">${icon('calendar')}<span>Base age range <span class="strong">${p.base_age_min}–${p.base_age_max}</span>${p.age_relaxation_rules.length ? ` · relaxation applies automatically (${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')})` : ''}</span></div>` : ''}
-      ${c.adding ? `<div class="card card-pad">${critFormHTML(c.newc, 'new')}</div>` : ''}
-      ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
+      ${c.adding ? `<div class="card card-pad editing">${critFormHTML(c.newc, 'new')}</div>` : ''}
+      ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad editing">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
       ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
       <details class="card adv" id="adv-rules" ${UI.advOpen ? 'open' : ''}>
         <summary><span class="card-title">${icon('sliders')}Advanced scoring rules</span><span class="small muted">Tolerance, strong-candidate threshold and scoring marks</span></summary>
@@ -522,28 +558,23 @@
             <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
           </div>
           <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Show results ranked by suitability score (best first) by default</label>
-          <div class="row">
-            <button class="btn btn-primary" type="button" data-act="save-rules" id="save-rules" ${total !== 100 ? 'disabled title="Scoring marks must add up to 100"' : ''}>${icon('save')}Save scoring rules</button>
-            ${UI.rulesSaved[p.id] ? '<span class="small pass strong">Saved. Applies on the next screening.</span>' : ''}
-          </div>
+          <p class="xs muted">Saved with the button at the bottom of the page. Changes apply to existing results straight away.</p>
         </div>
       </details>
-      <div class="card confirm-bar">
-        <span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
-        <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button>
-      </div>
+      ${confirmBarHTML(p)}
     </div>`;
   }
   function critViewHTML(cr) {
+    const scoredOnly = !cr.is_essential || (cr.type === 'skill' && cr.required_match_percentage == null);
     return `<article class="card critc">
       <span class="crit-ic">${icon(TYPE_IC[cr.type] || 'tag')}</span>
       <div class="stack" style="gap:8px;min-width:0;flex:1">
         <div class="row-between" style="flex-wrap:nowrap;align-items:flex-start">
-          <div class="crit-chips"><span class="ctype">${cr.type}</span>${cr.is_essential ? '<span class="cmust">Must-have</span>' : '<span class="chip" style="height:22px;font-size:12px">Soft</span>'}
+          <div class="crit-chips"><span class="ctype">${cr.type}</span>${cr.is_essential && !(cr.type === 'skill' && cr.required_match_percentage == null) ? '<span class="cmust">Must-have</span>' : ''}
             ${cr.type === 'skill' && cr.is_essential && cr.required_match_percentage != null ? `<span class="cmin">Minimum ${cr.required_match_percentage}% match required</span>` : ''}
-            ${cr.type === 'skill' && !(cr.is_essential && cr.required_match_percentage != null) ? '<span class="chip" style="height:22px;font-size:12px">Information only</span>' : ''}</div>
+            ${scoredOnly ? '<span class="chip" style="height:22px;font-size:12px">Scored, doesn’t decide eligibility</span>' : ''}</div>
           <div class="row" style="flex:none;gap:2px">
-            <button class="btn btn-ghost btn-icon btn-sm" style="width:34px" type="button" data-act="crit-edit" data-id="${cr.id}" title="Edit criterion" aria-label="Edit criterion">${icon('edit', 'ic-sm')}</button>
+            <button class="btn btn-ghost btn-icon btn-sm" style="width:34px" type="button" data-act="crit-edit" data-id="${cr.id}" title="Edit criterion" aria-label="Edit criterion" ${UI.crit.editing ? 'disabled' : ''}>${icon('edit', 'ic-sm')}</button>
             <button class="btn btn-ghost btn-icon btn-sm" style="width:34px;color:var(--danger-text)" type="button" data-act="crit-delete" data-id="${cr.id}" title="Delete criterion" aria-label="Delete criterion">${icon('trash', 'ic-sm')}</button>
           </div>
         </div>
@@ -552,20 +583,28 @@
       </div>
     </article>`;
   }
+  // View mode is read-only; weights, names and the related mark change only while editing.
   function skillEditorHTML(items, related, editable, owner) {
     const scored = items.filter((i) => i.weight > 0);
     const outOf = scored.reduce((a, i) => a + i.weight, 0);
-    const wsel = (w, i) => `<select class="select input-sm" data-skill-w="${i}" data-owner="${owner}" title="Weight of this skill in the skills score">${[[1, '1 (full)'], [0.5, '0.5 (half)'], [0, '0 (not scored)']].map(([v, l]) => `<option value="${v}" ${v === w ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const rel = related == null ? 0.5 : related;
+    const WL = { 1: '1 (full)', 0.5: '0.5 (half)', 0: '0 (not scored)' };
+    if (!editable) {
+      return `<div class="stack" style="gap:6px"><p class="xs muted">Same skill = 1 mark · related skill = ${rel} · none = 0, multiplied by the weight. Max score: ${outOf}</p>
+        <ul class="skill-pills">${items.map((it) => `<li class="${it.weight === 0 ? 'zero' : ''}">${esc(it.name)}<span class="num">× ${it.weight}</span></li>`).join('')}</ul></div>`;
+    }
+    const wsel = (w, i) => `<select class="select input-sm" data-skill-w="${i}" data-owner="${owner}" title="Weight of this skill in the skills score" aria-label="Weight">${[1, 0.5, 0].map((v) => `<option value="${v}" ${v === w ? 'selected' : ''}>${WL[v]}</option>`).join('')}</select>`;
     return `<div class="stack" style="gap:8px">
-      <div class="row-between"><p class="small strong">Skills and weights</p><p class="xs muted">Same skill = 1 mark · related skill = ${related == null ? 0.5 : related} · none = 0, multiplied by the weight. Max score: ${outOf}</p></div>
-      <label class="row small"><span class="strong">Mark for a related skill</span><input class="input input-sm" style="width:80px" inputmode="decimal" value="${related == null ? 0.5 : related}" data-related="${owner}" title="Any number from 0 to 1"><span class="xs muted" data-related-hint="${owner}">Any value from 0 to 1, e.g. 0.2 (a similar tool, like Tableau for Power BI)</span></label>
+      <div class="row-between"><p class="small strong">Skills and weights</p><p class="xs muted">Same skill = 1 mark · related skill = ${rel} · none = 0, multiplied by the weight. Max score: ${outOf}</p></div>
+      <label class="row small"><span class="strong">Mark for a related skill</span><input class="input input-sm" style="width:80px" inputmode="decimal" value="${rel}" data-related="${owner}" title="Any number from 0 to 1"><span class="xs muted" data-related-hint="${owner}">Any value from 0 to 1, e.g. 0.2 (a similar tool, like Tableau for Power BI)</span></label>
       ${items.length === 0 ? '<p class="small muted">No skills listed yet.</p>' : ''}
-      <ul class="skills-grid">${items.map((it, i) => `<li class="skill-row ${it.weight === 0 ? 'zero' : ''}">${editable ? `<input class="input input-sm" style="flex:1;min-width:0" value="${esc(it.name)}" data-skill-name="${i}" data-owner="${owner}" aria-label="Skill name">` : `<span title="${esc(it.name)}">${esc(it.name)}</span>`}${wsel(it.weight, i)}${editable ? `<button class="btn btn-ghost btn-icon btn-sm" style="width:30px" type="button" data-act="skill-remove" data-i="${i}" data-owner="${owner}" title="Remove this skill" aria-label="Remove ${esc(it.name)}">${icon('x', 'ic-sm')}</button>` : ''}</li>`).join('')}</ul>
-      ${editable ? `<div class="row"><input class="input input-sm" style="width:240px" placeholder="Add a skill, e.g. SQL" id="new-skill-${owner}" data-new-skill="${owner}"><button class="btn btn-secondary btn-sm" type="button" data-act="skill-add" data-owner="${owner}">${icon('plus', 'ic-sm')}Add skill</button></div>` : ''}
+      <ul class="skills-grid">${items.map((it, i) => `<li class="skill-row ${it.weight === 0 ? 'zero' : ''}"><input class="input input-sm" style="flex:1;min-width:0" value="${esc(it.name)}" data-skill-name="${i}" data-owner="${owner}" aria-label="Skill name">${wsel(it.weight, i)}<button class="btn btn-ghost btn-icon btn-sm" style="width:30px" type="button" data-act="skill-remove" data-i="${i}" data-owner="${owner}" title="Remove this skill" aria-label="Remove ${esc(it.name)}">${icon('x', 'ic-sm')}</button></li>`).join('')}</ul>
+      <div class="row"><input class="input input-sm" style="width:240px" placeholder="Add a skill, e.g. SQL" id="new-skill-${owner}" data-new-skill="${owner}"><button class="btn btn-secondary btn-sm" type="button" data-act="skill-add" data-owner="${owner}">${icon('plus', 'ic-sm')}Add skill</button></div>
     </div>`;
   }
   function critFormHTML(d, owner) {
-    return `<form class="panel-soft" data-form="crit" data-owner="${owner}">
+    return `<form class="stack" data-form="crit" data-owner="${owner}">
+      <div class="row-between"><p class="small strong">${owner === 'new' ? 'New criterion' : 'Editing criterion'}</p><button class="btn btn-ghost btn-sm" type="button" data-act="crit-cancel" data-owner="${owner}">Cancel</button></div>
       <div class="grid2">
         <label class="field"><span class="label">Type</span><select class="select" data-cf="type" style="width:100%">${['age', 'education', 'experience', 'skill', 'other'].map((t) => `<option value="${t}" ${d.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="check" style="align-self:end;min-height:40px"><input type="checkbox" data-cf="is_essential" ${d.is_essential ? 'checked' : ''}>Must-have</label>
@@ -573,11 +612,39 @@
       ${d.type === 'skill' && d.is_essential ? `<label class="row small"><span class="strong">Minimum match % to qualify:</span><input class="input input-sm" style="width:90px" type="number" min="1" max="100" placeholder="e.g. 60" value="${d.required_match_percentage == null ? '' : d.required_match_percentage}" data-cf="required_match_percentage"><span class="xs muted">Candidates below this score will be marked not eligible.</span></label>` : ''}
       <label class="field"><span class="label">Description</span><textarea class="textarea" data-cf="description" placeholder="Describe the criterion…" required>${esc(d.description)}</textarea></label>
       ${d.type === 'skill' ? skillEditorHTML(d.skill_items || [], d.related_mark, true, owner) : ''}
-      <div class="row" style="justify-content:flex-end">
-        <button class="btn btn-secondary" type="button" data-act="crit-cancel" data-owner="${owner}">Cancel</button>
-        <button class="btn btn-primary" type="submit">${owner === 'new' ? 'Save criterion' : `${icon('save')}Save`}</button>
-      </div>
     </form>`;
+  }
+  function saveStep1(p) {
+    const c = UI.crit;
+    const forms = [c.adding ? ['new', c.newc] : null, c.editing ? [c.editing, c.draft] : null].filter(Boolean);
+    for (const [owner, d] of forms) {
+      if (!d.description.trim()) { const f = $(`[data-form="crit"][data-owner="${owner}"] [data-cf="description"]`); if (f) f.focus(); toast('Add a description first', 'Or press Cancel on that criterion.', 'warning'); return; }
+    }
+    let changedCriteria = false;
+    for (const [owner, d] of forms) {
+      if (d.type === 'skill' && !(d.skill_items || []).length) d.skill_items = d.description.split(/,| and /).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 6).map((name) => ({ name, weight: 1 }));
+      if (d.type !== 'skill') { d.skill_items = null; d.related_mark = null; }
+      if (owner === 'new') p.criteria.push(Object.assign({ id: `c${Date.now()}` }, d));
+      else {
+        const i = p.criteria.findIndex((x) => x.id === owner);
+        const next = Object.assign({}, p.criteria[i], d);
+        if (JSON.stringify(next) === JSON.stringify(p.criteria[i])) continue; // opened but not changed
+        p.criteria[i] = next;
+      }
+      changedCriteria = true;
+    }
+    if (UI.rulesDirty[p.id]) {
+      const r = rulesDraft(p);
+      p.experience_tolerance_years = Number(r.tol); p.exception_skills_threshold = Number(r.thr); p.weight_skills = Number(r.wS); p.weight_desirable = Number(r.wD);
+      p.competencies = r.comps.filter((x) => x.name.trim()).map((x) => ({ key: x.key || x.name.trim(), name: x.name.trim(), weight: Number(x.weight) || 0 }));
+      p.rank_by_suitability = r.rank;
+    }
+    M.reapply(p);
+    if (changedCriteria) markOutdated(p);
+    UI.crit = { adding: false, editing: null, draft: null, newc: null };
+    UI.rulesDirty[p.id] = false; UI.rules[p.id] = null;
+    renderPage();
+    toast('Changes saved', changedCriteria && p.candidates.some((x) => x.results_outdated) ? 'Existing results are marked outdated until re-screened.' : 'Scoring changes apply to existing results straight away.');
   }
 
   /* ---------- Step 2: upload candidates (the three current options) ---------- */
@@ -711,12 +778,12 @@
     const btn = (act, ic, label, extra = '') => `<button class="btn btn-primary" type="button" data-act="${act}" ${extra}>${icon(ic)}${label}</button>`;
     if (phase === 'uploading') { line = 'Uploading candidates and matching documents…'; badgeHtml = `<span class="badge tone-info">${icon('loader', 'spin')}Uploading</span>`; }
     else if (phase === 'error') { line = `Upload failed. ${UI.uploadError[p.id]}`; primary = btn('back-to-upload', 'back', 'Back to upload'); }
-    else if (active) { line = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening… ${run.total_candidates - run.processed_count} waiting.`; bar = run.processed_count / run.total_candidates; badgeHtml = badge(run.status); primary = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
+    else if (active) { line = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening… ${run.processed_count} of ${run.total_candidates} done.`; bar = run.processed_count / run.total_candidates; badgeHtml = badge(run.status); primary = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
     else if (resumable) { line = 'Stopped. The rest keep their previous result.'; bar = resumable.processed_count / resumable.total_candidates; badgeHtml = badge('stopped'); primary = btn('continue', 'play', `Continue (${resumable.remaining_candidates} remaining)`, `data-run="${resumable.id}"`); }
     else if (unscreened) { line = `${plural(unscreened, 'candidate is', 'candidates are')} ready to screen.`; primary = btn('screen-unscreened', 'play', `Screen unscreened (${unscreened})`, 'id="screen-btn"'); }
     else if (fetching) { line = 'Fetching resumes from the sheet’s links…'; bar = fp.done / fp.total; badgeHtml = badge('fetching'); }
     else if (pass2) { line = 'Re-screening shortlisted candidates with their resumes…'; bar = p2.done / p2.total; badgeHtml = badge('running'); }
-    else if (roster && fs.shortlisted_waiting) { line = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} a resume.`; primary = btn('fetch-resumes', 'filedown', `Fetch resumes (${fs.shortlisted_waiting})`); }
+    else if (roster && fs.shortlisted_waiting) { line = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} a resume.`; primary = btn('fetch-resumes', 'filedown', `Fetch resumes for ${fs.shortlisted_waiting} shortlisted`); }
     else if (outdated) { line = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; primary = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
     else if (roster && fs.failed) { line = `${plural(fs.failed, 'resume link')} failed. Those candidates are in manual review.`; primary = btn('retry-failed', 'rotate', `Retry failed (${fs.failed})`); }
     else if (has) { line = 'All candidates are screened and ranked.'; }
@@ -729,41 +796,46 @@
         ${primary ? `<div class="pipe-act">${primary}</div>` : ''}
       </div>
       ${bar != null ? `<div class="bar"><span style="width:${Math.round(bar * 100)}%"></span></div>` : ''}
+      ${roster && has ? `<div class="sum-chips"><span class="badge tone-success">${fs.fetched} fetched</span><span class="badge tone-neutral">${fs.pending} not fetched</span>${fs.fetching ? `<span class="badge tone-info">${icon('loader', 'spin')}${fs.fetching} fetching</span>` : ''}${fs.failed ? `<span class="badge tone-danger">${fs.failed} failed</span>` : ''}${fs.no_link ? `<span class="badge tone-warning">${fs.no_link} no link</span>` : ''}</div>` : ''}
       <div class="pipe-foot">${badgeHtml}<span class="small fg">${esc(line)}</span>${bar != null ? `<span class="small strong num">${Math.round(bar * 100)}%</span>` : ''}<button class="btn-link" type="button" data-act="help" data-topic="screening">How this works</button>${secondary}</div>
       ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
       ${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
     </section>`;
   }
+  function scoped(p) { const f = tf(p); return p.candidates.filter((c) => f.run === 'all' || c.last_screening_run_id === f.run); }
   function viewOf(p) { return UI.viewPick[p.id] || (runActive(p) ? 'board' : 'table'); }
+  const activeFilterCount = (f) => (f.resume !== 'all') + (f.min !== '') + (f.max !== '') + (f.run !== 'all') + (f.order != null) + (!!f.gov);
   function listCardHTML(p) {
     const view = viewOf(p);
     const f = tf(p);
-    const extra = (f.resume !== 'all') + (f.min !== '') + (f.max !== '') + (f.run !== 'all') + (f.order != null);
+    const extra = activeFilterCount(f);
     return `<div class="card-head">
         <h2 class="card-title">${icon('users')}Candidates ${p.candidates.length ? `<span class="chip">${p.candidates.length}</span>` : ''}</h2>
-        ${p.candidates.length ? `<div class="seg" role="group" aria-label="View">
-          <button type="button" data-act="view" data-v="board" aria-pressed="${view === 'board'}">${icon('board', 'ic-sm')}Live board</button>
-          <button type="button" data-act="view" data-v="table" aria-pressed="${view === 'table'}">${icon('table', 'ic-sm')}Table</button></div>` : ''}
+        ${p.candidates.length ? `<div class="row">
+          <div class="seg" role="group" aria-label="View">
+            <button type="button" data-act="view" data-v="board" aria-pressed="${view === 'board'}">${icon('board', 'ic-sm')}Live board</button>
+            <button type="button" data-act="view" data-v="table" aria-pressed="${view === 'table'}">${icon('table', 'ic-sm')}Table</button></div>
+          <button class="btn btn-secondary btn-sm" type="button" data-act="export" id="export-btn" title="Download exactly what the table shows, with the same filters">${icon('download', 'ic-sm')}Export to Excel</button>
+        </div>` : ''}
       </div>
+      ${UI.exportError ? `<div class="note note-danger" style="margin:12px 20px 0">${icon('warn')}<span>${esc(UI.exportError)}</span></div>` : ''}
       ${p.candidates.length && view === 'table' ? `<div class="filterbar">
         <label class="search"><span class="sr-only">Search candidates</span>${icon('search')}<input class="input" id="t-search" type="search" placeholder="Search by name, ID or email…" value="${esc(f.q)}" data-tf="q"></label>
         ${statusSelectHTML(p)}
         <div class="pop-wrap">
-          <button class="btn btn-secondary" type="button" data-act="filters-toggle" id="filters-btn" aria-expanded="${!!UI.filtersOpen}" aria-controls="filters-pop">${icon('sliders', 'ic-sm')}More filters${extra ? ` <span class="count-dot num">${extra}</span>` : ''}</button>
+          <button class="btn btn-secondary" type="button" data-act="filters-toggle" id="filters-btn" aria-expanded="${!!UI.filtersOpen}" aria-controls="filters-pop">${icon('sliders', 'ic-sm')}More filters${extra ? ` · <span class="num">${extra}</span>` : ''}</button>
           <div class="popover" id="filters-pop" role="dialog" aria-label="More filters" ${UI.filtersOpen ? '' : 'hidden'}>${filtersPopHTML(p)}</div>
         </div>
+        ${extra || f.status !== 'all' || f.q ? '<button class="btn-link" type="button" data-act="filters-clear">Clear</button>' : ''}
       </div>` : ''}
       <div id="pt-list">${listHTML(p)}</div>`;
   }
-  function scoped(p) { const f = tf(p); return p.candidates.filter((c) => f.run === 'all' || c.last_screening_run_id === f.run); }
+  // Status uses the same groups as ranking, so "Eligible with exception" is its own choice.
+  const STATUS_OPTS = [['all', 'All statuses'], ['eligible', 'Eligible'], ['needs_review', 'Needs manual review'], ['eligible_with_exception', '· of which eligible with exception'], ['not_eligible', 'Not eligible'], ['not_evaluated', 'Not screened yet']];
   function statusSelectHTML(p) {
-    const f = tf(p), cnt = countBy(scoped(p)), n = scoped(p).length;
-    return `<select class="select" id="t-status" data-tf="status" aria-label="Status">
-      <option value="all" ${f.status === 'all' ? 'selected' : ''}>All statuses (${n})</option>
-      <option value="eligible" ${f.status === 'eligible' ? 'selected' : ''}>Eligible (${cnt.eligible || 0})</option>
-      <option value="needs_review" ${f.status === 'needs_review' ? 'selected' : ''}>Needs manual review (${cnt.needs_review || 0})</option>
-      <option value="not_eligible" ${f.status === 'not_eligible' ? 'selected' : ''}>Not eligible (${cnt.not_eligible || 0})</option>
-      <option value="not_evaluated" ${f.status === 'not_evaluated' ? 'selected' : ''}>Not screened yet (${cnt.not_evaluated || 0})</option></select>`;
+    const f = tf(p), sc = scoped(p);
+    const cnt = countBy(sc); cnt.eligible_with_exception = sc.filter((c) => M.resultGroup(c) === 'eligible_with_exception').length;
+    return `<select class="select" id="t-status" data-tf="status" aria-label="Status">${STATUS_OPTS.map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l} (${v === 'all' ? sc.length : cnt[v] || 0})</option>`).join('')}</select>`;
   }
   function filtersPopHTML(p) {
     const f = tf(p);
@@ -771,12 +843,14 @@
     const rc = sc.reduce((a, c) => { if (c.resume_fetch_status) a[c.resume_fetch_status] = (a[c.resume_fetch_status] || 0) + 1; return a; }, {});
     const ranked = (f.order || (p.rank_by_suitability === false ? 'roster' : 'ranked')) === 'ranked';
     const runs = p.runs.filter((r) => p.candidates.some((c) => c.last_screening_run_id === r.id));
+    const gov = sc.filter((c) => c.gov_tag).length;
     return `<div class="stack" style="gap:14px">
       <label class="field"><span class="label">Resume</span><select class="select" style="width:100%" id="t-resume" data-tf="resume">
         <option value="all">Any resume state</option>${[['fetched', 'Resume fetched'], ['pending', 'Not fetched yet'], ['failed', 'Fetch failed'], ['no_link', 'No resume link']].map(([v, l]) => `<option value="${v}" ${f.resume === v ? 'selected' : ''}>${l} (${rc[v] || 0})</option>`).join('')}</select></label>
-      <div class="field"><span class="label">Suitability score</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="input num" id="t-min" type="number" min="0" max="100" placeholder="Min" value="${esc(f.min)}" data-tf="min" aria-label="Minimum score"><span class="muted">–</span><input class="input num" id="t-max" type="number" min="0" max="100" placeholder="Max" value="${esc(f.max)}" data-tf="max" aria-label="Maximum score"></span></div>
+      <div class="field"><span class="label">Ranking score</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="input num" id="t-min" type="number" min="0" max="100" placeholder="Min" value="${esc(f.min)}" data-tf="min" aria-label="Minimum score"><span class="muted">–</span><input class="input num" id="t-max" type="number" min="0" max="100" placeholder="Max" value="${esc(f.max)}" data-tf="max" aria-label="Maximum score"></span></div>
       ${runs.length ? `<label class="field"><span class="label">Screening run</span><select class="select" style="width:100%" id="t-run" data-tf="run"><option value="all">All screenings</option>${runs.map((r) => `<option value="${r.id}" ${f.run === r.id ? 'selected' : ''}>${r.started_at} (${plural(p.candidates.filter((c) => c.last_screening_run_id === r.id).length, 'candidate')})</option>`).join('')}</select><span class="hint">Re-screen or delete one run from More actions.</span></label>` : ''}
       <label class="field"><span class="label">Order</span><select class="select" style="width:100%" id="t-order" data-tf="order"><option value="ranked" ${ranked ? 'selected' : ''}>Ranked: best first</option><option value="roster" ${ranked ? '' : 'selected'}>Roster order</option></select></label>
+      <label class="check"><input type="checkbox" id="t-gov" data-tf-check="gov" ${f.gov ? 'checked' : ''}>Government experience only (${gov})</label>
       <div class="row-between"><button class="btn btn-ghost btn-sm" type="button" data-act="filters-clear">Clear filters</button><button class="btn btn-primary btn-sm" type="button" data-act="filters-toggle">Done</button></div>
     </div>`;
   }
@@ -787,8 +861,9 @@
     let list = scoped(p);
     list = ranked ? M.rankCandidates(list) : list.slice().sort((a, b) => a.rosterRow - b.rosterRow);
     return { ranked, list: list
-      .filter((c) => f.status === 'all' || c.status === f.status)
+      .filter((c) => f.status === 'all' || (f.status === 'needs_review' ? c.status === 'needs_review' : f.status === 'eligible_with_exception' ? M.resultGroup(c) === f.status : c.status === f.status))
       .filter((c) => f.resume === 'all' || c.resume_fetch_status === f.resume)
+      .filter((c) => !f.gov || c.gov_tag)
       .filter((c) => f.min === '' || (c.suitability_score != null && c.suitability_score >= Number(f.min)))
       .filter((c) => f.max === '' || (c.suitability_score != null && c.suitability_score <= Number(f.max)))
       .filter((c) => !q || (c.name || '').toLowerCase().includes(q) || (c.external_id || '').toLowerCase().includes(q) || (c.email || '').toLowerCase().includes(q)) };
@@ -799,20 +874,22 @@
     if (!certs.length) return '<span class="muted">None mentioned in CV</span>';
     return `<ul style="list-style:none;padding:0;min-width:170px">${certs.map((x) => `<li>${esc(x.name)}${x.issuer || x.year ? ` <span class="muted">(${esc([x.issuer, x.year].filter(Boolean).join(', '))})</span>` : ''}</li>`).join('')}</ul>`;
   }
-  // Six columns: Rank, Candidate, Status + tags, Score, Skills %, Resume. Email and certificates live on the review page.
+  const CRIT_NAME = { age: 'Age', education: 'Qualification', experience: 'Experience', skill: 'Skills', other: 'Other' };
+  const failedMust = (c) => c.evaluations.filter((e) => e.is_essential && e.result === 'fail').map((e) => CRIT_NAME[e.criterion_type] || e.criterion_type);
+  // Six columns: Rank, Candidate, Status + tags, Ranking score, Skills %, Resume. The whole row opens the review.
   function listHTML(p) {
     if (!p.candidates.length) return `<div class="empty"><div class="empty-ic">${icon('users')}</div><p class="strong">No candidates yet</p><p class="small muted">Upload the candidate roster to start.</p><button class="btn btn-secondary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`;
     if (viewOf(p) === 'board') return boardHTML(p);
     const { ranked, list } = filtered(p);
     if (!list.length) return `<div class="empty"><p class="small fg">No candidates match your search or filters.</p><button class="btn-link" type="button" data-act="filters-clear">Clear filters</button></div>`;
-    return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${ranked ? 'Rank' : 'Row'}</th><th>Candidate</th><th>Status</th><th>Score</th><th>Skills</th><th>Resume</th></tr></thead><tbody>
-      ${list.map((c, i) => `<tr>
+    return `<div class="tbl-wrap"><table class="tbl tbl-rows"><thead><tr><th>${ranked ? 'Rank' : 'Row'}</th><th>Candidate</th><th>Status</th><th title="Ranks candidates within their group. It does not decide eligibility.">Ranking score</th><th>Skills</th><th>Resume</th></tr></thead><tbody>
+      ${list.map((c, i) => `<tr data-act="open-candidate" data-cid="${c.id}">
         <td class="muted strong num">${ranked ? i + 1 : c.rosterRow + 1}</td>
-        <td><button class="cell-link" type="button" data-act="open-candidate" data-cid="${c.id}">${esc(c.name || 'Unnamed candidate')}</button><div class="cell-sub num">${esc(c.external_id)}</div></td>
-        <td>${statusBadges(c)}${c.review_note && c.review_tag ? `<p class="cell-note">${esc(c.review_note)}</p>` : ''}</td>
+        <td class="nowrap"><button class="cell-link" type="button" data-act="open-candidate" data-cid="${c.id}">${esc(c.name || 'Unnamed candidate')}</button><div class="cell-sub num">${esc(c.external_id)}</div></td>
+        <td>${statusBadges(c)}${c.status === 'not_eligible' && failedMust(c).length ? `<p class="cell-note">Failed: ${esc(failedMust(c).join(', '))}</p>` : c.review_note && c.review_tag ? `<p class="cell-note">${esc(c.review_note)}</p>` : ''}</td>
         <td class="strong num">${c.suitability_score != null ? c.suitability_score : '—'}</td>
         <td class="strong num">${c.skill_match_percentage != null ? `${c.skill_match_percentage}%` : '—'}</td>
-        <td>${c.resume_fetch_status ? `<div title="${esc(c.resume_fetch_error || '')}">${badge(c.resume_fetch_status)}${c.resume_fetch_status === 'failed' && c.resume_fetch_error ? `<p class="cell-note">${esc(c.resume_fetch_error)}</p>` : ''}</div>` : badge(c.ingestion_status)}</td></tr>`).join('')}
+        <td class="nowrap">${c.resume_fetch_status ? `<span title="${esc(c.resume_fetch_error || '')}">${badge(c.resume_fetch_status)}</span>` : badge(c.ingestion_status)}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
 
@@ -836,7 +913,7 @@
   function cardHTML(c) {
     const g = M.resultGroup(c);
     return `<button class="cand" type="button" data-act="quick-look" data-cid="${c.id}">
-      <span class="cand-top"><span style="min-width:0"><span class="cand-name">${esc(c.name)}</span><span class="cand-id num">${esc(c.external_id)} · ${esc(c.normalized_category)}</span></span><span class="score"><b class="num">${c.suitability_score ?? '—'}</b><span>Score</span></span></span>
+      <span class="cand-top"><span style="min-width:0"><span class="cand-name">${esc(c.name)}</span><span class="cand-id num">${esc(c.external_id)} · ${esc(c.normalized_category)}</span></span>${c.status === 'not_eligible' ? `<span class="why">Failed: ${esc(failedMust(c).join(', ') || 'set by HR')}</span>` : `<span class="score"><b class="num">${c.suitability_score ?? '—'}</b><span>Score</span></span>`}</span>
       <span class="cell-badges">${g !== c.status ? badge(g) : ''}${c.gov_tag ? tag('gov_tag') : ''}${c.review_tag && g === c.status ? tag(c.review_tag) : ''}${c.status_overridden ? '<span class="chip chip-edited">edited</span>' : ''}</span>
     </button>`;
   }
@@ -1035,6 +1112,7 @@
       <div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay" autofocus>Cancel</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-act="confirm-yes">${confirm}</button></div>`);
   }
 
+  // One recommended choice as the primary button; the rest sit under "Other options".
   function openRescreen(p, { runId }) {
     const cands = p.candidates.filter((c) => !runId || c.last_screening_run_id === runId);
     const byId = new Map(p.runs.map((r) => [r.id, r]));
@@ -1051,19 +1129,27 @@
     const total = cands.length, outdated = cands.filter((c) => c.results_outdated).length;
     const resumable = runId ? null : p.runs.find((r) => r.remaining_candidates);
     const remaining = resumable ? resumable.remaining_candidates : 0;
-    const nothing = outdated === 0 && remaining === 0;
-    const scope = runId ? ` candidates from the screening of ${byId.get(runId).started_at}` : ' candidates';
+    const scope = runId ? ` the screening of ${byId.get(runId).started_at}` : '';
     UI.rescreenScope = { pid: p.id, runId: runId || null };
-    openOverlay(`${modalHead(`Re-screen${scope}`, 'rotate')}<div class="modal-body">
-      <div class="stack" style="gap:8px"><p class="small strong">Where the current ${total} results come from</p>
+    // Recommended action: outdated first, then continuing a stopped run, then (after an explicit yes) everyone.
+    let lead, primary;
+    if (outdated) { lead = `<span class="strong">${outdated} result${outdated === 1 ? ' was' : 's were'}</span> produced before the criteria were last edited. Re-screening only ${outdated === 1 ? 'that one' : 'those'} brings every result up to date.`; primary = `<button class="btn btn-primary" type="button" data-act="rs-outdated">${icon('rotate')}Re-screen the ${outdated} outdated</button>`; }
+    else if (remaining) { lead = `The screening of <span class="strong">${resumable.started_at}</span> was stopped after ${resumable.processed_count} of ${resumable.total_candidates}. <span class="strong">${remaining}</span> candidate${remaining === 1 ? ' was' : 's were'} never reached.`; primary = `<button class="btn btn-primary" type="button" data-act="continue" data-run="${resumable.id}">${icon('play')}Continue with the remaining ${remaining}</button>`; }
+    else { lead = `Every result already reflects the current criteria. Re-screening checks every candidate again, which takes time.`; primary = `<button class="btn btn-primary" type="button" data-act="rs-all" ${total ? '' : 'disabled'}>${icon('rotate')}Yes, re-screen all ${total}</button>`; }
+    const others = [];
+    if (outdated && remaining) others.push(`<button class="btn btn-secondary" type="button" data-act="continue" data-run="${resumable.id}">${icon('play')}Continue the stopped screening (${remaining} remaining)</button>`);
+    if (outdated || remaining) others.push(`<button class="btn btn-secondary" type="button" data-act="rs-all" ${total ? '' : 'disabled'}>${icon('rotate')}Re-screen all ${total}</button>`);
+    openOverlay(`${modalHead(`Re-screen${scope ? ` candidates from${scope}` : ' candidates'}`, 'rotate')}<div class="modal-body">
+      <p class="fg">${lead}</p>
+      <details class="other-opts"><summary>Other options</summary><div class="stack" style="gap:12px;margin-top:12px">
+        ${others.length ? `<div class="row">${others.join('')}</div>` : ''}
+        <p class="small strong">Where the current ${total} results come from</p>
         <div class="card" style="box-shadow:none;overflow:hidden"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Session</th><th class="r">Candidates</th><th class="r">Outdated</th></tr></thead><tbody>
         ${rows.map((g) => `<tr><td><div class="row">${esc(g.label)}${g.run && g.run.status !== 'completed' ? badge(g.run.status) : ''}</div>${g.run && g.run.status !== 'completed' ? `<p class="cell-sub">reached ${g.run.processed_count} of ${g.run.total_candidates} planned</p>` : ''}</td><td class="r strong num">${g.count}</td><td class="r strong num ${g.outdated ? 'review' : 'muted'}">${g.key === 'unscreened' ? '—' : g.outdated}</td></tr>`).join('')}
-        </tbody></table></div></div></div>
-      ${remaining ? `<div class="note note-accent" style="flex-direction:column;gap:10px"><p>The re-screen of <span class="strong">${resumable.started_at}</span> was stopped after ${resumable.processed_count} of ${resumable.total_candidates}. <span class="strong">${remaining}</span> candidate${remaining === 1 ? ' was' : 's were'} never reached.</p><button class="btn btn-primary" type="button" data-act="continue" data-run="${resumable.id}" style="align-self:flex-start">${icon('play')}Continue with the remaining ${remaining}</button></div>` : ''}
-      ${outdated ? `<div class="note note-warning" style="flex-direction:column;gap:10px"><p class="row" style="align-items:flex-start;flex-wrap:nowrap">${icon('warn', 'review')}<span><span class="strong">${outdated}</span> result${outdated === 1 ? ' was' : 's were'} produced before the criteria were last edited, so ${outdated === 1 ? 'it doesn’t' : 'they don’t'} reflect the current criteria.</span></p><button class="btn ${remaining ? 'btn-secondary' : 'btn-primary'}" type="button" data-act="rs-outdated" style="align-self:flex-start">${icon('rotate')}Re-screen only the ${outdated} outdated</button></div>` : ''}
-      ${nothing ? `<div class="note note-success">${icon('ok')}<p>Nothing has changed since these results were produced. Every result already reflects the current criteria. Re-screening checks every candidate again, which takes time. Do you still want to re-screen all ${total}?</p></div>` : ''}
-      <p class="xs muted">Changes to the experience tolerance, thresholds, suitability weights and skill weights are applied to existing results straight away, so they never need a re-screen.</p>
-    </div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay">Cancel</button><button class="btn ${nothing ? 'btn-primary' : 'btn-secondary'}" type="button" data-act="rs-all" ${total ? '' : 'disabled'}>${icon('rotate')}${nothing ? `Yes, re-screen all ${total}` : `Re-screen all ${total}`}</button></div>`, { wide: true });
+        </tbody></table></div></div>
+        <p class="xs muted">Changes to the tolerance, thresholds and weights apply to existing results straight away, so they never need a re-screen.</p>
+      </div></details>
+    </div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay">Cancel</button>${primary}</div>`, { wide: true });
   }
 
   function openAddCandidate() {
@@ -1123,6 +1209,33 @@
       ${marks.map((m) => `<tr style="${m.weight === 0 ? 'opacity:.6' : ''}"><td class="strong">${esc(m.skill)}</td><td>${esc(m.candidate_skill || '—')}${m.reason ? `<p class="cell-sub">${esc(m.reason)}</p>` : ''}</td><td class="${paper ? '' : LV[m.level][1]} strong" style="white-space:nowrap">${paper ? LV[m.level][0].replace(' skill', '') : LV[m.level][0]}</td><td class="muted">${m.source ? SRC[m.source] : '—'}</td><td style="text-align:right" class="muted num">${m.weight === 0 ? 'not scored' : `${m.mark} × ${m.weight}`}</td><td style="text-align:right" class="strong num">${m.weight === 0 ? '—' : m.points}</td></tr>`).join('')}
       <tr><td colspan="5" style="text-align:right" class="strong">Skills score</td><td style="text-align:right;white-space:nowrap" class="strong num">${score}</td></tr></tbody></table></div>`;
   }
+
+  function verdictHTML(c) {
+    if (c.status === 'not_evaluated') return `<div class="verdict tone-neutral">${icon('info')}<span><b>Not screened yet.</b> Press Screen this candidate to get a result.</span></div>`;
+    const g = M.resultGroup(c);
+    const must = c.evaluations.filter((e) => e.is_essential).length;
+    const fails = failedMust(c);
+    const reviews = c.evaluations.filter((e) => e.is_essential && e.result === 'needs_review').map((e) => CRIT_NAME[e.criterion_type]);
+    let text;
+    if (c.status_overridden) text = `<b>${M.label(c.status)}</b>, set by HR on ${esc(c.overridden_at)}. The AI decision was ${M.label(c.computed_status)}.`;
+    else if (g === 'eligible') text = `<b>Eligible.</b> Meets all ${must} must-have criteria.`;
+    else if (g === 'eligible_with_exception') text = `<b>Eligible with exception.</b> ${esc(c.review_note || '')}`;
+    else if (g === 'needs_review') text = `<b>Needs manual review.</b> ${esc(c.review_note || (reviews.length ? `Check: ${reviews.join(', ')}.` : ''))}`;
+    else text = `<b>Not eligible.</b> Failed: ${esc(fails.join(', ') || 'a must-have criterion')}.`;
+    const tone = c.status === 'eligible' ? 'success' : c.status === 'not_eligible' ? 'danger' : 'warning';
+    return `<div class="verdict tone-${tone}">${icon(TONE_ICON[tone])}<span>${text}</span></div>`;
+  }
+  function candNavHTML(p, c) {
+    const list = M.rankCandidates(p.candidates);
+    const i = list.indexOf(c);
+    const prev = list[i - 1], next = list[i + 1];
+    return `<div class="row-between cand-nav">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#profiles">Job profiles</a>${icon('chev', 'ic-sm')}<button class="btn-link" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3" style="font-weight:500">${esc(p.title)}</button>${icon('chev', 'ic-sm')}<span>${esc(c.name)}</span></nav>
+      <div class="row"><span class="small muted num">${i + 1} of ${list.length}</span>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="open-candidate" data-cid="${prev ? prev.id : ''}" ${prev ? '' : 'disabled'}>${icon('back', 'ic-sm')}Previous</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-act="open-candidate" data-cid="${next ? next.id : ''}" ${next ? '' : 'disabled'}>Next candidate${icon('arrow', 'ic-sm')}</button></div>
+    </div>`;
+  }
   const RING_C = 2 * Math.PI * 44;
   function candidateHTML() {
     const p = curP(), c = findCand(p, UI.cid);
@@ -1139,7 +1252,8 @@
     let panel = '';
     if (tab === 'overview') {
       panel = `<div class="stack-lg">
-        ${ev.length ? `<div class="tri"><div class="tone-success">${icon('ok')}<div><b class="num">${pass}</b><span class="small fg">Passed</span></div></div><div class="tone-danger">${icon('no')}<div><b class="num">${fail}</b><span class="small fg">Failed</span></div></div><div class="tone-warning">${icon('help')}<div><b class="num">${rev}</b><span class="small fg">Needs review</span></div></div></div>` : ''}
+        ${verdictHTML(c)}
+        ${ev.length ? `<div class="tri"><div class="tone-${pass ? 'success' : 'neutral'}">${icon('ok')}<div><b class="num">${pass}</b><span class="small fg">Passed</span></div></div><div class="tone-${fail ? 'danger' : 'neutral'}">${icon('no')}<div><b class="num">${fail}</b><span class="small fg">Failed</span></div></div><div class="tone-${rev ? 'warning' : 'neutral'}">${icon('help')}<div><b class="num">${rev}</b><span class="small fg">Needs review</span></div></div></div>` : ''}
         <section class="card card-pad stack"><h3 class="card-title">${icon('user')}Candidate details</h3>
           <dl class="dl">${det('mail', 'Email', esc(c.email))}${det('phone', 'Phone', esc(c.phone))}${det('calendar', 'Date of birth', M.fmtDate(c.dob))}${det('user', 'Gender', esc(c.gender))}${det('tag', 'Category', `${esc(c.normalized_category)}${c.raw_category !== c.normalized_category ? ` <span class="muted" style="font-weight:400">(${esc(c.raw_category)})</span>` : ''}`)}
             <div><dt>Documents</dt><dd>${badge(c.ingestion_status)}</dd></div>${c.status_overridden && c.computed_status ? `<div><dt>AI decision</dt><dd>${badge(c.computed_status)}</dd></div>` : ''}</dl>
@@ -1158,7 +1272,7 @@
             ${e.reasoning ? `<p class="reason" data-gen>${esc(e.reasoning)}</p>` : ''}
             ${e.skill_marks && e.skill_marks.length ? skillTableHTML(e.skill_marks, p.weight_skills) : ''}
             ${e.citation_document ? `<p class="small">Source: <button class="btn-link" type="button" data-act="open-doc" style="font-weight:500">${esc(e.citation_document)}</button>${e.citation_page ? `, page ${e.citation_page}` : ''}</p>` : ''}
-            ${e.criterion_type === 'skill' && typeof e.match_percentage === 'number' && !e.is_essential ? '<p class="xs muted">This score is for information only. It does not affect eligibility.</p>' : ''}
+            ${e.criterion_type === 'skill' && typeof e.match_percentage === 'number' && !e.is_essential ? '<p class="xs muted">This score ranks the candidate. It doesn’t decide eligibility.</p>' : ''}
           </div></article>`).join('')}</div>`;
     } else if (tab === 'experience') {
       panel = `<div class="stack-lg">
@@ -1177,15 +1291,14 @@
       </div>`;
     }
     return `<div class="stack-lg">
-      <button class="back" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">${icon('back', 'ic-sm')}Back to ${esc(p.title)}</button>
+      ${candNavHTML(p, c)}
       <section class="card hero">
         <div class="stack" style="gap:12px;min-width:0">
           <div><h2 class="hero-name">${esc(c.name || 'Unnamed candidate')}</h2><p class="small muted num" style="margin-top:4px">ID ${esc(c.external_id)}${c.email ? ` · ${esc(c.email)}` : ''} · ${esc(c.normalized_category)}</p></div>
           <div class="cell-badges">${badge(M.resultGroup(c))}${c.gov_tag ? tag('gov_tag') : ''}${c.review_tag ? tag(c.review_tag, c.review_note) : ''}${c.status_overridden ? `<span class="chip chip-edited">Overridden · ${esc(c.overridden_at)}</span>` : ''}</div>
           ${c.review_note ? `<p class="small muted">${esc(c.review_note)}</p>` : ''}
           <div class="row">
-            <button class="btn btn-primary" type="button" data-act="screen-one" id="screen-one">${icon('play')}Screen this candidate</button>
-            <button class="btn btn-secondary" type="button" data-act="override-open">${icon('shield')}Override status</button>
+            ${screened ? `<button class="btn btn-primary" type="button" data-act="override-open">${icon('shield')}Override status</button><button class="btn btn-secondary" type="button" data-act="screen-one" id="screen-one">${icon('rotate')}Re-screen</button>` : `<button class="btn btn-primary" type="button" data-act="screen-one" id="screen-one">${icon('play')}Screen this candidate</button><button class="btn btn-secondary" type="button" data-act="override-open">${icon('shield')}Override status</button>`}
             ${screened ? `<button class="btn btn-ghost" type="button" data-act="open-report" data-kind="hr">${icon('printer')}HR report</button><button class="btn btn-ghost" type="button" data-act="open-report" data-kind="brief">${icon('printer')}Committee brief</button>` : ''}
           </div>
           ${UI.screenError ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screenError)}</span></div>` : ''}
@@ -1320,9 +1433,9 @@
     const t = UI.tmpl;
     const canSave = t && t.name.trim() && t.headers && t.map.external_id && t.patterns.trim();
     return `<div class="stack-lg" style="max-width:720px">
-      <div class="page-head"><div><h2>Preferences</h2><p>Account and appearance settings.</p></div></div>
+      <div class="page-head"><div><h2>Preferences</h2><p>Your account and department sheet templates.</p></div></div>
       <section class="card card-pad stack"><h2 class="card-title">${icon('mail')}Account</h2>
-        <div class="row-between"><div><p class="small strong">hr.desk@dic.gov.in</p><p class="small muted">HR reviewer</p></div><a class="btn btn-danger" href="#login">${icon('logout')}Log out</a></div></section>
+        <div><p class="small strong">hr.desk@dic.gov.in</p><p class="small muted">HR reviewer</p></div></section>
       <section class="card card-pad stack">
         <div class="row-between"><h2 class="card-title">${icon('sheet')}Department templates</h2>${t ? '' : `<button class="btn btn-secondary btn-sm" type="button" data-act="tmpl-new">${icon('plus', 'ic-sm')}New template</button>`}</div>
         <p class="small muted">A template tells the system how a department's candidate sheet is laid out, so each department can keep its own column names.</p>
@@ -1339,7 +1452,6 @@
           <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button" data-act="tmpl-cancel">Cancel</button><button class="btn btn-primary" type="button" data-act="tmpl-save" id="tm-save" ${canSave ? '' : 'disabled'}>Save template</button></div>
         </div>` : ''}
       </section>
-      <section class="card card-pad stack"><h2 class="card-title">${icon('moon')}Appearance</h2><p class="small muted">Toggle light/dark mode from the sun/moon button in the top-right header.</p></section>
       <section class="card card-pad stack"><h2 class="card-title">${icon('info')}About</h2><p class="small muted">RecruitAI Validator is DIC's automated recruitment screening system. It parses job descriptions (PDF or Word) into structured criteria, extracts candidate data from uploaded documents, runs AI-assisted eligibility screening, and lets HR review, override, and export final results.</p></section>
     </div>`;
   }
@@ -1369,10 +1481,9 @@
       case 'reset': reset(); paintMockBar(); $('#root').innerHTML = ''; go('login'); toast('Mockup reset', 'All sample data is back to the start.', 'info'); break;
       case 'go-live': UI.pid = 'p1'; UI.step.p1 = 3; go('profile'); break;
       case 'go-candidate': UI.pid = 'p2'; if (!findCand(prof('p2'), UI.cid)) UI.cid = prof('p2').candidates[0].id; go('candidate'); break;
-      case 'go-results': UI.pid = prof('p2') ? 'p2' : S.profiles[0].id; go('results'); break;
       case 'go-report': UI.pid = 'p2'; UI.report = 'hr'; go('report'); break;
       case 'open-profile': UI.pid = el.dataset.pid; if (el.dataset.step) UI.step[UI.pid] = Number(el.dataset.step); UI.crit = { adding: false, editing: null, draft: null, newc: null }; go('profile'); break;
-      case 'open-results': UI.pid = el.dataset.pid; UI.rf = { status: undefined, ranked: null, gov: false, run: 'all' }; UI.exportError = null; go('results'); break;
+      case 'open-results': UI.pid = el.dataset.pid; UI.step[UI.pid] = 3; UI.viewPick[UI.pid] = 'table'; go('profile'); break;
       case 'open-candidate': UI.cid = el.dataset.cid; closeOverlay(true); go('candidate'); break;
       case 'open-report': UI.report = el.dataset.kind; go('report'); break;
       case 'print': toast('Opens the print dialog', 'In the app this prints the report or saves it as a PDF.', 'info'); break;
@@ -1389,16 +1500,21 @@
       case 'step': { const from = $('.tab[aria-selected="true"]'); UI.step[p.id] = Number(el.dataset.n); if (Number(el.dataset.n) === 2 && UI.uploadPhase[p.id] === 'error') UI.uploadPhase[p.id] = 'idle'; const x = from ? from.offsetLeft : null, w = from ? from.offsetWidth : null; renderPage(); const ind = $('.tab-ind'); if (ind && x != null) { ind.style.transition = 'none'; ind.style.width = `${w}px`; ind.style.transform = `translateX(${x}px)`; void ind.offsetWidth; ind.style.transition = ''; } later(() => placeStepInd(false), 0); window.scrollTo({ top: 0 }); break; }
       case 'back-to-upload': UI.uploadPhase[p.id] = 'idle'; UI.step[p.id] = 2; renderPage(); break;
       /* rules */
-      case 'comp-add': rulesDraft(p).comps.push({ name: '', weight: 0 }); UI.rulesSaved[p.id] = false; renderPage(); break;
-      case 'comp-remove': rulesDraft(p).comps.splice(Number(el.dataset.i), 1); UI.rulesSaved[p.id] = false; renderPage(); break;
-      case 'save-rules': {
-        const d = rulesDraft(p); const s = stateful(el, 'Saving…', 'Saved');
-        await wait(500);
-        p.experience_tolerance_years = Number(d.tol); p.exception_skills_threshold = Number(d.thr); p.weight_skills = Number(d.wS); p.weight_desirable = Number(d.wD);
-        p.competencies = d.comps.filter((c) => c.name.trim()).map((c) => ({ key: c.key || c.name.trim(), name: c.name.trim(), weight: Number(c.weight) || 0 }));
-        p.rank_by_suitability = d.rank; M.reapply(p);
-        await s.done(); UI.rulesSaved[p.id] = true; UI.rules[p.id] = null; renderPage();
-        break;
+      case 'comp-add': rulesDraft(p).comps.push({ name: '', weight: 0 }); UI.rulesDirty[p.id] = true; renderPage(); break;
+      case 'comp-remove': rulesDraft(p).comps.splice(Number(el.dataset.i), 1); UI.rulesDirty[p.id] = true; renderPage(); break;
+      case 'step1-save': saveStep1(p); break;
+      case 'step1-discard': UI.crit = { adding: false, editing: null, draft: null, newc: null }; UI.rulesDirty[p.id] = false; UI.rules[p.id] = null; renderPage(); toast('Changes discarded', '', 'info'); break;
+      case 'kpi': {
+        const k = el.dataset.k;
+        if (k === 'profiles' || k === 'candidates') { go('profiles'); break; }
+        const t = kpiTarget(k);
+        if (!t.length) { go('profiles'); break; }
+        const pp = t[0][0]; UI.pid = pp.id; UI.step[pp.id] = 3; UI.viewPick[pp.id] = 'table'; Object.assign(tf(pp), { status: k, q: '' }); go('profile'); break;
+      }
+      case 'dash-go': {
+        const pp = prof(el.dataset.pid); UI.pid = pp.id; UI.step[pp.id] = Number(el.dataset.step);
+        if (el.dataset.filter) { UI.viewPick[pp.id] = 'table'; Object.assign(tf(pp), { status: el.dataset.filter, q: '' }); }
+        go('profile'); break;
       }
       /* criteria */
       case 'crit-add-toggle': UI.crit.adding = !UI.crit.adding; UI.crit.newc = { type: 'other', description: '', is_essential: true, required_match_percentage: null, skill_items: [], related_mark: null }; renderPage(); break;
@@ -1423,7 +1539,7 @@
         break;
       }
       case 'filters-toggle': { const open = !UI.filtersOpen; closeMenus(!open); UI.filtersOpen = open; const fp = $('#filters-pop'); if (fp) { fp.hidden = !open; $('#filters-btn').setAttribute('aria-expanded', String(open)); if (open) { const f1 = $('select, input', fp); if (f1) f1.focus(); } } break; }
-      case 'filters-clear': { const f = tf(p); Object.assign(f, { q: '', status: 'all', resume: 'all', order: null, run: 'all', min: '', max: '' }); refresh(p, 'listcard'); break; }
+      case 'filters-clear': { const f = tf(p); Object.assign(f, { q: '', status: 'all', resume: 'all', order: null, run: 'all', min: '', max: '', gov: false }); refresh(p, 'listcard'); break; }
       case 'help': openHelp(el.dataset.topic); break;
       case 'screen-unscreened': { const s = stateful(el, 'Starting…', 'Started'); await wait(500); if (UI.errors) { s.restore(); startScreening(p, {}); break; } await s.done(); startScreening(p, {}); break; }
       case 'stop': stopRun(p); break;
@@ -1496,15 +1612,7 @@
     const p = curP();
     const kind = form.dataset.form;
     if (kind === 'login') doLogin();
-    if (kind === 'crit') {
-      const owner = form.dataset.owner, d = critOwner(owner);
-      if (!d.description.trim()) { $('[data-cf="description"]', form).focus(); return; }
-      if (d.type === 'skill' && !d.skill_items.length) d.skill_items = d.description.split(/,| and /).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 6).map((name) => ({ name, weight: 1 }));
-      if (d.type !== 'skill') { d.skill_items = null; d.related_mark = null; }
-      if (owner === 'new') { p.criteria.push(Object.assign({ id: `c${Date.now()}` }, d)); UI.crit.adding = false; toast('Criterion added'); }
-      else { const i = p.criteria.findIndex((x) => x.id === owner); p.criteria[i] = Object.assign({}, p.criteria[i], d); UI.crit.editing = null; toast('Criterion saved'); }
-      markOutdated(p); renderPage();
-    }
+    if (kind === 'crit') { saveStep1(p); }
     if (kind === 'override') {
       const c = findCand(p, UI.cid);
       c.status = UI.override.status; c.status_overridden = c.status !== c.computed_status || c.status_overridden; c.overridden_at = now(); c.override_reason = ($('#ov-reason').value || '').trim() || null;
@@ -1529,9 +1637,9 @@
   document.addEventListener('input', (e) => {
     const t = e.target, p = curP();
     if (t.dataset.tf === 'q' || t.dataset.tf === 'min' || t.dataset.tf === 'max') { tf(p)[t.dataset.tf] = t.value; refresh(p, 'list'); return; }
-    if (t.dataset.rule) { rulesDraft(p)[t.dataset.rule] = t.value; UI.rulesSaved[p.id] = false; updateRulesTotal(p); return; }
-    if (t.dataset.compName != null) { rulesDraft(p).comps[Number(t.dataset.compName)].name = t.value; return; }
-    if (t.dataset.compW != null) { rulesDraft(p).comps[Number(t.dataset.compW)].weight = t.value === '' ? 0 : Number(t.value); updateRulesTotal(p); return; }
+    if (t.dataset.rule) { rulesDraft(p)[t.dataset.rule] = t.value; UI.rulesDirty[p.id] = true; updateRulesTotal(p); return; }
+    if (t.dataset.compName != null) { rulesDraft(p).comps[Number(t.dataset.compName)].name = t.value; UI.rulesDirty[p.id] = true; updateRulesTotal(p); return; }
+    if (t.dataset.compW != null) { rulesDraft(p).comps[Number(t.dataset.compW)].weight = t.value === '' ? 0 : Number(t.value); UI.rulesDirty[p.id] = true; updateRulesTotal(p); return; }
     if (t.dataset.cf) { const d = critOwner(t.closest('[data-form]').dataset.owner); if (t.dataset.cf === 'description') d.description = t.value; if (t.dataset.cf === 'required_match_percentage') d.required_match_percentage = t.value === '' ? null : Number(t.value); return; }
     if (t.dataset.skillName != null) { critOwner(t.dataset.owner).skill_items[Number(t.dataset.skillName)].name = t.value; return; }
     if (t.dataset.related) {
@@ -1549,7 +1657,8 @@
     const t = e.target, p = curP();
     if (t.dataset.tf && !['q', 'min', 'max'].includes(t.dataset.tf)) { tf(p)[t.dataset.tf] = t.value; refresh(p, 'listcard'); return; }
     if (t.dataset.rf) { UI.rf[t.dataset.rf] = t.value; renderPage(); return; }
-    if (t.dataset.ruleCheck) { rulesDraft(p).rank = t.checked; UI.rulesSaved[p.id] = false; return; }
+    if (t.dataset.ruleCheck) { rulesDraft(p).rank = t.checked; UI.rulesDirty[p.id] = true; updateRulesTotal(p); return; }
+    if (t.dataset.tfCheck) { tf(p)[t.dataset.tfCheck] = t.checked; refresh(p, 'listcard'); return; }
     if (t.dataset.mode != null) { p.uploadMode = t.value; UI.uploadError[p.id] = null; renderPage(); $(`input[name="upload-mode"][value="${t.value}"]`).focus(); return; }
     if (t.dataset.file) { const file = t.files && t.files[0]; if (file) acceptFile(t.dataset.file, file); return; }
     if (t.dataset.cf === 'type' || t.dataset.cf === 'is_essential') {
@@ -1577,8 +1686,7 @@
   function updateRulesTotal(p) {
     const d = rulesDraft(p), tot = rulesTotal(d);
     const el = $('#rules-total'); if (el) { el.textContent = `${tot} / 100`; el.className = `small strong num ${tot === 100 ? 'pass' : 'fail'}`; }
-    const b = $('#save-rules'); if (b) { b.disabled = tot !== 100; b.title = tot !== 100 ? 'Scoring marks must add up to 100' : ''; }
-    const saved = b && b.nextElementSibling; if (saved && !UI.rulesSaved[p.id]) saved.remove();
+    const bar = $('#confirm-bar'); if (bar) bar.outerHTML = confirmBarHTML(p);
   }
   function acceptFile(kind, file) {
     const p = curP();
@@ -1596,7 +1704,7 @@
   function paintMockBar() {
     $('#mock-bar').innerHTML = `<span class="chip-m">Mockup · sample data</span>
       <a href="#login" data-mock="login">Login</a><a href="#dashboard" data-mock="dashboard">Dashboard</a><a href="#profiles" data-mock="profiles">Job profiles</a>
-      <button type="button" data-act="go-live">Live screening</button><button type="button" data-act="go-candidate">Candidate</button><button type="button" data-act="go-results">Results</button><button type="button" data-act="go-report">Report</button>
+      <button type="button" data-act="go-live">Live screening</button><button type="button" data-act="go-candidate">Candidate</button><button type="button" data-act="go-report">Report</button>
       <a href="#settings" data-mock="settings">Preferences</a>
       <button type="button" data-act="errors" aria-pressed="${UI.errors}" title="Show the error states">${icon('bug')}Errors: ${UI.errors ? 'on' : 'off'}</button>
       <button type="button" data-act="reset">${icon('replay')}Reset</button>`;
