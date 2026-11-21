@@ -1,0 +1,150 @@
+# RecruitAI UI Redesign — Handoff Plan
+
+> Research and decisions from an earlier Claude session (2026-11-21).
+> **Implement only what is in this file.** If something is not covered here, ask the user before adding it.
+
+## 1. Context
+
+- **Product:** RecruitAI HR Screening System.
+  - Every screen is in `frontend/`: React 19, Vite 8, Tailwind v4 (`@tailwindcss/vite`), React Query, `lucide-react`.
+  - Pages are in `frontend/src/pages/`: Login, Dashboard, JobProfiles (list and detail), Candidate (list and report), Reports, Settings.
+- **Audience:** the product will be **pitched to government buyers**. Day-to-day users are non-technical HR staff.
+- **Goal:** a complete visual revamp.
+  - It must **not look like a typical government website**.
+  - It should look modern, intuitive and trustworthy.
+  - It should have a unique signature moment for demos.
+- **Scope:** front end only. **Do not change backend logic, API contracts, or screening rules.**
+
+## 2. Decisions
+
+| # | Decision | Status |
+|---|---|---|
+| D1 | Base the visual style on the **Cal.com DESIGN.md** (https://getdesign.md/cal/design-md): monochrome SaaS, white canvas, Inter, one blue accent | Chosen |
+| D2 | Use **restrained, purposeful motion**: "wow" only on Login and Dashboard, feedback animations elsewhere, **no animation on data tables** | Recommended, **confirm with user** |
+| D3 | Do the theme and the animation in **one** redesign, not two passes | Recommended, **confirm with user** |
+| D4 | Build a clickable mockup of Login, Dashboard and the Live Screening view **first**, get approval, then change the real app | Recommended, **confirm with user** |
+
+> **New session:** ask the user to confirm D2–D4 before writing code.
+
+### Why Cal.com and not the others
+We also reviewed Notion, Linear, Airtable, Intercom and Lattice:
+- **Linear:** dark-only, and its faint text is hard for HR staff to read.
+- **Notion:** its multi-colour sticker palette clashes with the status colours.
+- **Intercom:** its orange accent reads as a warning.
+- **Airtable:** too editorial, and it has no status colours.
+- **Lattice:** the full file is behind a paywall.
+
+Cal.com is the only one with a ready success, warning and error trio, 40px controls, pill badges and Inter.
+
+## 3. Design tokens (Cal.com, adapted)
+
+Keep the **existing CSS variable names** in `frontend/src/index.css`: `--background`, `--foreground`, `--card`, `--primary`, `--muted`, `--accent`, `--border`, `--success`, `--warning`, `--danger` and the `--*-foreground` pairs. That way the restyle is mostly a token swap and no class renaming is needed. The current theme is cream and navy (`#f7f1e7` / `#202946`), which is what makes it feel "governmenty". Replace it.
+
+| Token | Value | Notes |
+|---|---|---|
+| background (canvas) | `#ffffff` | |
+| card / surface | `#f5f5f5` | soft surface `#f8f9fa` |
+| foreground (ink) | `#111111` | body text `#374151` |
+| muted text | `#6b7280` | |
+| border (hairline) | `#e5e7eb` | soft `#f3f4f6` |
+| primary (buttons) | `#111111` | pressed `#242424`, disabled `#e5e7eb` |
+| accent (brand) | `#3b82f6` | links, focus rings, selected states only |
+| success | `#10b981` fill; **`#047857` for text on white** | Eligible |
+| warning | `#f59e0b` fill; **`#b45309` for text on white** | Needs review |
+| danger | `#ef4444` fill; **`#b91c1c` for text on white** | Not eligible |
+| radius | 6px inputs, 8px buttons, 12px cards, pill badges | |
+| shadow | `0 1px 2px rgba(0,0,0,.05)`, elevated `0 4px 12px rgba(0,0,0,.08)` | |
+| type | Inter. Body 16px/400, button 14px/600, caption 13px/500. Optional display font: Cal Sans 600 (fallback Inter 600) | |
+| control height | 40px | |
+
+**Rules**
+- Never show status by colour alone. Always use an icon and a label: ✓ Eligible, ⚠ Needs manual review, ✕ Not eligible.
+  - Labels come from `frontend/src/lib/format.ts` (`statusLabel` and `statusTone`). Keep those mappings and only restyle them.
+- Keep the Cal.com badge pastels (violet `#8b5cf6`, emerald `#34d399`, and so on) for **tags only**: gov_tag, strong_exception, close_miss, data_mismatch, awaiting_resume, resume_unavailable. Never use them for statuses.
+- Dark mode exists (`.dark` class). Either redo it with matching tokens or ask the user whether to keep it.
+- All colour pairs must pass **WCAG 2.1 AA**. The Indian government web standard, GIGW 3.0, requires it.
+
+## 4. Animation sources
+
+### Libraries researched
+- **Aceternity UI** (https://ui.aceternity.com/components)
+  - Copy-paste or shadcn registry components, about 114 of them.
+  - Needs React 19, Tailwind v4, `motion` (imported from `motion/react`), `clsx`, `tailwind-merge`, and a `cn()` helper in `@/lib/utils`.
+  - Install: `npx shadcn@latest add @aceternity/<name>` or `npx shadcn@latest add https://ui.aceternity.com/registry/<name>.json`.
+  - Licence (https://ui.aceternity.com/licence): unlimited end products for yourself or clients, commercial allowed. You can't resell or redistribute the source. **Government use is not mentioned specifically. Flag for a legal check.**
+- **21st.dev** (https://21st.dev/community/components)
+  - A community registry with 12k+ components in shadcn registry format.
+  - The free plan allows 2 installs a day, using an API key from https://21st.dev/mcp: `npx shadcn@latest add "https://21st.dev/r/<author>/<name>?api_key=$API_KEY_21ST"`.
+  - **The licence differs per component.** Check each component page (for example, Number Ticker is MIT). If the licence is unclear, rebuild the component ourselves.
+
+### Approved components, by screen
+
+| Screen / file | Component | Source | Notes |
+|---|---|---|---|
+| Login (`pages/Login/LoginPage.tsx`) | **Dotted Glow Background** (https://ui.aceternity.com/components/dotted-glow-background) | Aceternity | Only "wow" background in the app. Visually confirmed: a fading dot field behind a black logo tile, which matches the Cal.com look. **Not Spotlight**, which only shows on dark backgrounds. |
+| Dashboard counts (`pages/Dashboard/DashboardPage.tsx`) | **Number Flow** (`@number-flow/react`) | 21st.dev / Barvian, MIT | Counts roll up digit by digit. Visually confirmed, smooth. |
+| Dashboard KPI cards | **KPI Tile** (https://21st.dev/@osagi/components/kpi-tile) | 21st.dev / OSAGI, check licence | Label, big number, trend chip and sparkline, monochrome. Use the sparkline only if we have per-day data; otherwise drop it. |
+| Dashboard KPI cards (optional) | Glowing Effect | Aceternity, deps: motion | Barely visible on a white theme. Optional, low priority. |
+| JD and roster upload (`components/CandidateUploadPanel.tsx`, JD upload on JobProfiles) | **File Upload** | Aceternity, deps: `react-dropzone`, motion, `@tabler/icons-react` | Swap Tabler icons for lucide. **Keep the existing accepted file types and API calls.** |
+| Screening run progress (`hooks/useScreening.ts` consumers on ProfileDetailPage) | **Multi Step Loader** | Aceternity, deps: motion | Steps: Reading JD → Checking criteria → Fetching resumes → Scoring. **Drive it from real run progress**, not the demo's fixed timer. Must work with the existing Stop and Continue. **Render it inline inside a card, not as the default full-screen blur overlay.** Runs take minutes, and HR must still reach the Stop button and the rest of the page. |
+| Run screening / Fetch resumes buttons | Stateful Button (loading → ✓) | Aceternity | Its source imports `motion` but doesn't declare it; add it yourself |
+| AI reasoning on `pages/Candidate/CandidateReportPage.tsx` | Text Generate Effect | Aceternity, deps: motion | Plays once per open. No replay on re-render. |
+| `components/AddCandidateModal.tsx`, `components/RescreenDialog.tsx` | Animated Modal | Aceternity, deps: motion | |
+| Profile detail tabs | Animated Tabs | Aceternity | Its source imports `motion` but doesn't declare it; add it yourself. Radix is declared but unused. |
+| Sidebar (`components/Sidebar.tsx`, `layouts/MainLayout.tsx`) | Sidebar | Aceternity, deps: motion | Swap Tabler icons for lucide. Use react-router `Link` / `NavLink`. **Default to open with labels showing** (the "Default sidebar open" variant), with a manual collapse toggle. Icons-only plus hover-to-expand is not intuitive for non-technical HR. |
+| Notifications | **Sonner** toasts | shadcn (via 21st.dev) | Replace inline error banners and alerts where appropriate. Visually confirmed: the promise toast goes from spinner "Loading…" to ✓ done, which suits uploads and resume fetches. |
+| Empty lists (no profiles, no candidates) | Empty State | 21st.dev, for example shadcn "Empty" | Plain-language guidance for new HR users |
+| Candidate table (`pages/Candidate/CandidatePage.tsx`, profile detail lists) | Data table with filters (TanStack Table), https://21st.dev/@originui/components/table/data-table-with-filters-made-with-tan-stack-table | 21st.dev / Origin UI | Visually confirmed as the best fit: a filter row on top, then a checkbox column, small pill tags and sortable headers. Map it as follows: Keyword → name/ID search; Intents → status dropdown; Min/Max → suitability score range; tags → our tag pills. **No motion.** Keep the current ranking order from `lib/ranking.ts`. |
+
+### Signature moment: "Live Screening" view
+When HR clicks **Run screening**:
+- Candidates flow into three columns, **Eligible / Needs review / Not eligible**, as results arrive.
+- Each column header has a rolling Number Flow counter.
+- Clicking a card opens the AI reasoning.
+
+Build it from the Multi Step Loader, Number Flow and `motion` layout animations, using the data the screening run already polls. This is the demo clip for the pitch.
+
+### Do NOT use
+These are marketing effects. They distract, slow down older government PCs, or hurt trust:
+- **Encrypted Text:** looks like hacking.
+- **Backgrounds:** Meteors, Shooting Stars, Vortex, Sparkles, Aurora, Wavy, Background Beams.
+- **Heavy effects:** Liquid Glass, Cloud or Dither shaders, any Globe.
+- **Cards:** 3D Card, Wobble Card, Comet Card, Glare Card.
+- **Scroll effects:** Macbook Scroll, Hero Parallax, Container Scroll.
+- **Other:** Floating Dock, Magnetic Button, Following Pointer, Keyboard, confetti.
+  - `canvas-confetti` is installed but unused. Remove it.
+
+## 5. One-time setup
+
+1. Replace `framer-motion` with `motion`. It is the same library under its new name, so import from `motion/react`. Nothing in `src/` imports framer-motion yet.
+2. `npm i motion clsx tailwind-merge react-dropzone @number-flow/react sonner`. Add `@tanstack/react-table` only when the table is built.
+3. Add the `@/*` → `src/*` path alias in both `tsconfig.app.json` (`baseUrl` and `paths`) and `vite.config.ts` (`resolve.alias`).
+4. Create `src/lib/utils.ts` with `cn(...inputs) => twMerge(clsx(inputs))`.
+5. Optional: run `npx shadcn@latest init` to get a `components.json` with the Aceternity registry (`"@aceternity": "https://ui.aceternity.com/registry/{name}.json"`). If the CLI fights the existing Tailwind setup, copy-paste the component source instead.
+6. Put copied components in `src/components/ui/`. Convert Tabler icons to lucide.
+7. Add a global reduced-motion guard. Use `MotionConfig reducedMotion="user"` at the app root, plus a CSS `@media (prefers-reduced-motion: reduce)` fallback.
+8. If npm complains about React 19 peer dependencies, use `--legacy-peer-deps`.
+
+## 6. Constraints and acceptance checks
+
+- No backend changes. Every existing API call, query key, and the stop and continue behaviour must keep working.
+- Status logic and labels in `lib/format.ts`, `lib/ranking.ts` and `lib/skillScore.ts` stay unchanged. Only the presentation changes.
+- `npm run build` (that is, `tsc -b && vite build`) and `npm run lint` (oxlint) pass.
+- WCAG AA contrast for all text and badges. Keyboard focus is visible (blue `#3b82f6` ring).
+- Animations stay under about 300ms for UI feedback. No animation blocks reading a table. Reduced motion is respected.
+- Everything works on a 1366×768 office laptop and in current Chrome and Edge.
+
+## 7. Suggested order
+
+1. **Mockup.** Build a clickable HTML mockup of Login, Dashboard and Live Screening and get user approval (D4).
+2. **Setup.** Do the one-time setup (section 5).
+3. **Tokens.** Swap the tokens in `index.css` and restyle `StatusBadge.tsx` and the tags.
+4. **Layout.** Restyle the sidebar and layout.
+5. **Login and Dashboard.** Add the background, Number Flow and Glowing Effect.
+6. **Upload flows.** Replace the JD and roster uploaders with File Upload, and add Stateful Buttons.
+7. **Screening.** Build the Multi Step Loader and the Live Screening view.
+8. **Candidate table and report.** Build the data table and add Text Generate Effect for the AI reasoning.
+9. **Finishing.** Add modals, tabs, toasts and empty states.
+10. **Check.** Run the accessibility and contrast pass, the reduced-motion check and the build and lint.
+
+Commit after each step on a feature branch, for example `ui-revamp`. **Do not work on `main`.** Main auto-deploys to production through GitHub Actions.
