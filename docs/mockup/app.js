@@ -255,8 +255,8 @@
     const m = $('#user-menu'); if (m && !m.hidden) m.innerHTML = userMenuItemsHTML();
     const mu = $('.mobile-user'); if (mu) mu.innerHTML = userMenuItemsHTML();
   }
-  // Shrink the navbar into a pill after a little scrolling.
-  window.addEventListener('scroll', () => { const n = $('#nav'); if (n) n.classList.toggle('scrolled', window.scrollY > 24); }, { passive: true });
+  // The nav stays a full-width bar; it only gets a little shorter after scrolling.
+  window.addEventListener('scroll', () => { const n = $('#nav'); if (n) n.classList.toggle('scrolled', window.scrollY > 8); }, { passive: true });
 
   /* ======================================================================
      Router
@@ -368,13 +368,15 @@
     return S.profiles.map((p) => [p, p.candidates.filter((c) => c.status === status).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   }
   // One line about where a post stands: its result counts, or what it is waiting for.
+  // A post's state: ✓ ⚠ ✕ counts once candidates are screened, otherwise what it is waiting for.
   function profileState(p) {
     const c = countBy(p.candidates);
     const active = p.runs.find(isActive);
-    if (active) return `<span class="state-chip tone-info">${icon('loader', 'spin ic-xs')}Screening ${active.processed_count}/${active.total_candidates}</span>`;
-    if (!p.candidates.length) return `<span class="state-chip">${p.criteriaConfirmed ? 'No candidates yet' : 'Criteria not confirmed'}</span>`;
+    const chip = (text, tone, ic) => `<span class="state-chip ${tone ? `tone-${tone}` : ''}">${ic ? icon(ic, ic === 'loader' ? 'spin ic-xs' : 'ic-xs') : ''}${text}</span>`;
+    if (active) return chip(`Screening ${active.processed_count}/${active.total_candidates}`, 'info', 'loader');
+    if (!p.candidates.length) return chip(p.criteriaConfirmed ? 'No candidates yet' : 'Criteria not confirmed');
     const screened = p.candidates.length - (c.not_evaluated || 0);
-    if (!screened) return `<span class="state-chip">${c.not_evaluated} not screened</span>`;
+    if (!screened) return chip(`${c.not_evaluated} not screened`);
     return `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${c.eligible || 0}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${c.needs_review || 0}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${c.not_eligible || 0}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
   }
   function reasonTag(c) {
@@ -411,6 +413,7 @@
             <span class="prow-state">${profileState(p)}</span>
             ${icon('chev', 'muted')}</button></li>`).join('')}</ul>` : `<div class="empty"><p class="strong">No job profiles yet</p><p class="small muted">Use Upload JD at the top to create the first one.</p></div>`}
         </section>
+        <div class="stack" style="gap:20px;min-width:0">
         <section class="card">
           <div class="card-head"><h3 class="card-title">${icon('play')}Screening activity</h3></div>
           ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li><button class="arow" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
@@ -419,28 +422,13 @@
             ${isActive(r) ? `<span class="mini-bar" style="width:100%"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : ''}
           </button></li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
         </section>
-      </div>
-      <div class="home-grid-2">
-        <section class="card">
-          <div class="card-head"><h3 class="card-title">${icon('chart')}Results by job profile</h3>
-            <span class="legend small"><span><i style="background:var(--success)"></i>Eligible</span><span><i style="background:var(--warning)"></i>Needs review</span><span><i style="background:var(--danger)"></i>Not eligible</span></span></div>
-          <ul class="rbars">${S.profiles.map((p) => {
-            const cc = countBy(p.candidates);
-            const e = cc.eligible || 0, r = cc.needs_review || 0, x = cc.not_eligible || 0, done = e + r + x;
-            const seg = (v, k, l) => (v ? `<i style="width:${(100 * v) / done}%;background:var(--${k})" title="${v} ${l}"></i>` : '');
-            return `<li><button class="rbar-row" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
-              <span class="rbar-name"><b>${esc(p.title)}</b><small>${done ? `${done} screened` : p.candidates.length ? `${p.candidates.length} not screened` : 'No candidates yet'}</small></span>
-              ${done ? `<span class="rbar" aria-hidden="true">${seg(e, 'success', 'eligible')}${seg(r, 'warning', 'need review')}${seg(x, 'danger', 'not eligible')}</span>
-                <span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${e}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${r}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${x}</span></span>` : '<span class="rbar rbar-empty" aria-hidden="true"></span><span class="small muted">—</span>'}
-            </button></li>`; }).join('')}</ul>
-        </section>
         <section class="card">
           <div class="card-head"><h3 class="card-title">${icon('warn', 'review')}Waiting for manual review</h3>${waiting.length ? `<button class="btn-link" type="button" data-act="kpi" data-k="needs_review">View all ${icon('arrow', 'ic-sm')}</button>` : ''}</div>
           ${waiting.length ? `<ul class="wlist">${waiting.slice(0, 5).map(({ c, p }) => `<li><button class="wrow" type="button" data-act="open-cand-in" data-pid="${p.id}" data-cid="${c.id}">
-            <span class="wrow-main"><b>${esc(c.name)}</b><small>${esc(p.title)}</small></span>
-            <span class="wrow-tag">${reasonTag(c)}</span>
+            <span class="wrow-main"><b>${esc(c.name)}</b><small>${esc(p.title)}</small><span class="wrow-tag">${reasonTag(c)}</span></span>
             <span class="act-cta">Review${icon('arrow', 'ic-sm')}</span></button></li>`).join('')}</ul>` : `<div class="empty"><div class="empty-ic">${icon('ok')}</div><p class="small muted">Nobody is waiting for manual review.</p></div>`}
         </section>
+        </div>
       </div>
     </div>`;
   }
@@ -1502,11 +1490,10 @@
   function settingsHTML() {
     const t = UI.tmpl;
     const canSave = t && t.name.trim() && t.headers && t.map.external_id && t.patterns.trim();
-    const sec = UI.prefTab || 'account';
-    const SECS = [['account', 'mail', 'Account'], ['templates', 'sheet', 'Department templates'], ['about', 'info', 'About']];
     const panels = {
-      account: `<section class="card card-pad stack"><h2 class="card-title">${icon('mail')}Account</h2>
-        <div class="row" style="gap:12px"><span class="avatar">${initials()}</span><div><p class="small strong">${esc(displayName())}</p><p class="small muted">${esc(USER.email)} · HR reviewer</p></div></div></section>`,
+      account: `<section class="card card-pad stack"><h2 class="card-title">${icon('user')}Account</h2>
+        <div class="row" style="gap:14px;flex-wrap:nowrap"><span class="avatar avatar-lg">${initials()}</span><div style="min-width:0"><p class="strong">${esc(displayName())}</p><p class="small muted">${esc(USER.email)}</p><p class="small muted">HR reviewer</p></div></div>
+        <a class="btn btn-danger" href="#login" style="align-self:flex-start">${icon('logout')}Sign out</a></section>`,
       templates: `<section class="card card-pad stack">
         <div class="row-between"><h2 class="card-title">${icon('sheet')}Department templates</h2>${t ? '' : `<button class="btn btn-secondary btn-sm" type="button" data-act="tmpl-new">${icon('plus', 'ic-sm')}New template</button>`}</div>
         <p class="small muted">A template tells the system how a department's candidate sheet is laid out, so each department can keep its own column names.</p>
@@ -1523,14 +1510,14 @@
           <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button" data-act="tmpl-cancel">Cancel</button><button class="btn btn-primary" type="button" data-act="tmpl-save" id="tm-save" ${canSave ? '' : 'disabled'}>Save template</button></div>
         </div>` : ''}
       </section>`,
-      about: `<section class="card card-pad stack"><h2 class="card-title">${icon('info')}About</h2><p class="small muted">RecruitAI Validator is DIC's automated recruitment screening system. It parses job descriptions (PDF or Word) into structured criteria, extracts candidate data from uploaded documents, runs AI-assisted eligibility screening, and lets HR review, override, and export final results.</p></section>`,
+      about: `<section class="card card-pad stack"><h2 class="card-title">${icon('info')}About</h2>
+        <p class="small"><span class="strong">RecruitAI Validator</span> <span class="muted">· version 0.2.0</span></p>
+        <p class="small muted">DIC's recruitment screening system. It turns a JD into screening criteria, checks every candidate against them, and lets HR review, override and export the results.</p></section>`,
     };
     return `<div class="stack-lg">
       <div class="page-head"><div><h2>Preferences</h2><p>Your account and department sheet templates.</p></div></div>
-      <div class="pref-grid">
-        <nav class="pref-nav" aria-label="Preferences sections">${SECS.map(([k, ic, l]) => `<button type="button" data-act="pref-tab" data-t="${k}" ${sec === k ? 'aria-current="page"' : ''}>${icon(ic, 'ic-sm')}${l}</button>`).join('')}</nav>
-        <div style="min-width:0">${panels[sec]}</div>
-      </div>
+      <div class="pref-row">${panels.account}${panels.about}</div>
+      ${panels.templates}
     </div>`;
   }
 
