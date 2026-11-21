@@ -67,6 +67,7 @@
     filedown: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     board: '<path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/>',
     table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+    chevdown: '<path d="m6 9 6 6 6-6"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     bug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/>',
   };
@@ -104,7 +105,7 @@
       tf: {}, rf: { status: undefined, ranked: null, gov: false, run: 'all' },
       crit: { adding: false, editing: null, draft: null, newc: null }, rules: {}, rulesSaved: {},
       override: { open: false, status: 'eligible', reason: '' }, screenError: null, tmpl: null,
-      jdResult: null, jdError: null, jdBusy: false, jdNames: [], loginError: null, freshCandidate: false, fetchError: {},
+      jdResult: null, jdError: null, jdBusy: false, jdNames: [], viewPick: {}, pass2: {}, fetchProg: {}, filtersOpen: false, advOpen: false, loginError: null, freshCandidate: false, fetchError: {},
     };
     const first = M.rankCandidates(p2.candidates).find((c) => c.status === 'eligible' && c.gov_tag) || p2.candidates[0];
     UI.cid = first.id;
@@ -383,7 +384,7 @@
   }
   function profilesHTML() {
     return `<div class="stack-lg">
-      <div class="page-head"><div><h2>Job profiles</h2><p>Upload a JD PDF. Gemini extracts posts, criteria, and age relaxation rules automatically.</p></div></div>
+      <div class="page-head"><div><h2>Job profiles</h2><p>Upload a JD PDF. Posts, criteria and age relaxation rules are extracted automatically.</p></div></div>
       ${UI.jdError ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
       ${UI.jdResult ? `<div class="note note-success">${icon('ok')}<div>${esc(UI.jdResult.text)}${UI.jdResult.warnings.length ? `<ul style="padding-left:18px;margin-top:4px" class="review">${UI.jdResult.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div></div>` : ''}
       <input type="file" id="jd-file" accept="application/pdf" hidden data-file="jd">
@@ -397,7 +398,6 @@
         <article class="card pcard" data-act="open-profile" data-pid="${p.id}" tabindex="0" role="link" aria-label="Open ${esc(p.title)}">
           <div class="row-between" style="align-items:flex-start;flex-wrap:nowrap">
             <div style="min-width:0"><h3>${esc(p.title)}</h3>${p.method_of_recruitment ? `<p class="small muted" style="margin-top:2px">${esc(p.method_of_recruitment)}</p>` : ''}</div>
-            <button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="delete-profile" data-pid="${p.id}" title="Delete this JD and all its data" aria-label="Delete ${esc(p.title)}">${icon('trash', 'ic-sm')}</button>
           </div>
           <div class="row">
             ${p.base_age_min != null && p.base_age_max != null ? `<span class="chip">Age ${p.base_age_min}–${p.base_age_max}</span>` : ''}
@@ -457,7 +457,7 @@
           <div><h2>${esc(p.title)}</h2><p>${esc(p.method_of_recruitment || 'Job profile')}${p.pay_scale ? ` · ${esc(p.pay_scale)}` : ''}${p.candidates.length ? ` · ${plural(p.candidates.length, 'candidate')}` : ''}</p></div>
           <div class="row">
             <button class="btn btn-secondary" type="button" data-act="open-results" data-pid="${p.id}">${icon('chart')}Full report</button>
-            <button class="btn btn-ghost" type="button" data-act="delete-profile" data-pid="${p.id}" data-from="profile" title="Delete this JD and all its data" style="color:var(--danger-text)">${icon('trash')}Delete JD</button>
+            <div class="menu-wrap"><button class="btn btn-secondary" type="button" data-act="menu-toggle" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">More actions${icon('chevdown', 'ic-sm')}</button><div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden></div></div>
           </div>
         </div>
       </div>
@@ -500,37 +500,38 @@
       <input class="input input-sm num" type="number" min="0" max="100" value="${esc(idx == null ? d[key] : d.comps[idx].weight)}" ${idx == null ? `data-rule="${key}"` : `data-comp-w="${idx}"`} aria-label="${esc(name || 'Field')} marks">
       ${idx == null ? '<span style="width:32px"></span>' : `<button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="comp-remove" data-i="${idx}" aria-label="Remove ${esc(name)}">${icon('trash', 'ic-sm')}</button>`}</li>`;
     const total = rulesTotal(d);
-    return `<div class="split">
-      <section class="stack" style="min-width:0">
-        <div class="row-between">
-          <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Auto-extracted from the JD. Edit, add or remove anything, then confirm.</p></div>
-          <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" aria-expanded="${c.adding}">${icon('plus')}Add criterion</button>
+    return `<div class="stack" style="max-width:920px">
+      <div class="row-between">
+        <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Must-have criteria decide eligibility; the rest only rank. <button class="btn-link" type="button" data-act="help" data-topic="rules">How this works</button></p></div>
+        <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" aria-expanded="${c.adding}">${icon('plus')}Add criterion</button>
+      </div>
+      ${p.base_age_min != null ? `<div class="note note-info" style="padding:10px 14px">${icon('calendar')}<span>Base age range <span class="strong">${p.base_age_min}–${p.base_age_max}</span>${p.age_relaxation_rules.length ? ` · relaxation applies automatically (${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')})` : ''}</span></div>` : ''}
+      ${c.adding ? `<div class="card card-pad">${critFormHTML(c.newc, 'new')}</div>` : ''}
+      ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
+      ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
+      <details class="card adv" id="adv-rules" ${UI.advOpen ? 'open' : ''}>
+        <summary><span class="card-title">${icon('sliders')}Advanced scoring rules</span><span class="small muted">Tolerance, strong-candidate threshold and scoring marks</span></summary>
+        <div class="adv-body stack">
+          <div class="grid2">
+            ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
+            ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance and at least this skills match → tagged “Strong candidate, with exception”.')}
+          </div>
+          <div class="stack" style="gap:8px">
+            <div class="row-between"><p class="small strong">Scoring marks (total must be 100)</p>${rulesTotalHTML(d)}</div>
+            <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
+            <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
+          </div>
+          <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Show results ranked by suitability score (best first) by default</label>
+          <div class="row">
+            <button class="btn btn-primary" type="button" data-act="save-rules" id="save-rules" ${total !== 100 ? 'disabled title="Scoring marks must add up to 100"' : ''}>${icon('save')}Save scoring rules</button>
+            ${UI.rulesSaved[p.id] ? '<span class="small pass strong">Saved. Applies on the next screening.</span>' : ''}
+          </div>
         </div>
-        ${p.base_age_min != null ? `<div class="note note-info" style="padding:10px 14px">${icon('calendar')}<span>Base age range: <span class="strong">${p.base_age_min}–${p.base_age_max}</span>${p.age_relaxation_rules.length ? ` · ${plural(p.age_relaxation_rules.length, 'category relaxation rule')} apply automatically (${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')})` : ''}</span></div>` : ''}
-        ${c.adding ? `<div class="card card-pad">${critFormHTML(c.newc, 'new')}</div>` : ''}
-        ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
-        ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
-        <div class="card confirm-bar">
-          <span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
-          <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button>
-        </div>
-      </section>
-      <aside class="card card-pad stack side-card">
-        <h3 class="card-title">${icon('sliders')}Screening rules for this post</h3>
-        <details class="explain"><summary>How must-have and soft criteria work</summary><p class="small muted"><span class="strong">Must-have</span> criteria decide eligibility: failing one means not eligible. Everything else is <span class="strong">soft</span>. Skills and desirable items are scored and used to rank candidates within each result group. Experience is not scored: meeting the requirement is a must-have, and a small shortfall is handled by the tolerance below. Gemini marks each criterion from the JD's own wording; change it with the Must-have tick.</p></details>
-        ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
-        ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance AND at least this skills match → tagged “Strong candidate, with exception”.')}
-        <div class="stack" style="gap:8px">
-          <div class="row-between"><p class="small strong">Scoring marks (total must be 100)</p>${rulesTotalHTML(d)}</div>
-          <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
-          <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
-        </div>
-        <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Show results ranked by suitability score (best first) by default</label>
-        <div class="row">
-          <button class="btn btn-primary" type="button" data-act="save-rules" id="save-rules" ${total !== 100 ? 'disabled title="Scoring marks must add up to 100"' : ''}>${icon('save')}Save rules</button>
-          ${UI.rulesSaved[p.id] ? '<span class="small pass strong">Saved. Applies on the next screening.</span>' : ''}
-        </div>
-      </aside>
+      </details>
+      <div class="card confirm-bar">
+        <span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
+        <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button>
+      </div>
     </div>`;
   }
   function critViewHTML(cr) {
@@ -581,9 +582,9 @@
 
   /* ---------- Step 2: upload candidates (the three current options) ---------- */
   const MODES = [
-    { value: 'roster', title: 'Roster with resume links', description: 'Only the sheet. Candidates are screened from their row first; resumes are then downloaded from the links in the sheet for shortlisted candidates.' },
-    { value: 'resumes', title: 'Resumes ZIP only', description: 'No roster. Each resume (PDF/Word, or one folder per candidate) is one candidate, and the resume is the whole truth: name, contact details and DOB are read from it and every resume is screened by Gemini.' },
-    { value: 'roster_resumes', title: 'Roster + resumes ZIP', description: 'The sheet (e.g. a Google Form export) plus a ZIP of resumes. Each resume is matched to its row by the name, email or phone in the file name, and the sheet is checked against the resume.' },
+    { value: 'roster', title: 'Roster with resume links', description: 'Just the sheet. Resumes are fetched later from its links, for shortlisted candidates only.' },
+    { value: 'resumes', title: 'Resumes ZIP only', description: 'No sheet. Each resume is one candidate, and their details are read from it.' },
+    { value: 'roster_resumes', title: 'Roster + resumes ZIP', description: 'The sheet plus a ZIP of resumes, matched to rows by name, email or phone.' },
   ];
   const fmtBytes = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
   function step2HTML(p) {
@@ -602,7 +603,7 @@
     return `<div class="stack-lg">
       <button class="back" type="button" data-act="step" data-n="1">${icon('back', 'ic-sm')}Back to criteria</button>
       <section class="stack">
-        <div><h3 class="sec-title">What are you uploading?</h3><p class="small muted">Pick the option that matches the files you have.</p></div>
+        <div><h3 class="sec-title">What are you uploading?</h3><p class="small muted">Pick the option that matches the files you have. <button class="btn-link" type="button" data-act="help" data-topic="upload">How this works</button></p></div>
         <fieldset class="opts" ${busy ? 'disabled' : ''}><legend class="sr-only">What are you uploading?</legend>
           ${MODES.map((m) => { const on = mode === m.value; return `<label class="optc ${on ? 'on' : ''}">
             <input type="radio" name="upload-mode" value="${m.value}" ${on ? 'checked' : ''} data-mode>
@@ -653,20 +654,18 @@
     startScreening(p, {});
   }
 
-  /* ---------- Step 3: results (run card + live board) ---------- */
+  /* ---------- Step 3: one progress strip + candidates ---------- */
   function step3HTML(p) {
     return `<div class="stack-lg">
-      <div id="pt-banners">${bannersHTML(p)}</div>
-      <div id="pt-run">${runCardHTML(p)}</div>
-      <div id="pt-resume">${resumeHTML(p)}</div>
+      <div id="pt-run">${stripHTML(p)}</div>
       <section class="card" id="pt-listcard">${listCardHTML(p)}</section>
     </div>`;
   }
-  const PARTS = { banners: ['pt-banners', bannersHTML], run: ['pt-run', runCardHTML], resume: ['pt-resume', resumeHTML], listcard: ['pt-listcard', listCardHTML], list: ['pt-list', listHTML] };
+  const PARTS = { run: ['pt-run', stripHTML], resume: ['pt-run', stripHTML], banners: ['pt-run', stripHTML], listcard: ['pt-listcard', listCardHTML], list: ['pt-list', listHTML] };
   function refresh(p, ...names) {
     if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) return;
     const focusId = document.activeElement && document.activeElement.id;
-    names.forEach((n) => { const [id, fn] = PARTS[n]; const el = document.getElementById(id); if (el) el.innerHTML = fn(p); });
+    [...new Set(names.map((n) => PARTS[n][0]))].forEach((id) => { const fn = Object.values(PARTS).find((x) => x[0] === id)[1]; const el = document.getElementById(id); if (el) el.innerHTML = fn(p); });
     if (names.includes('listcard') || names.includes('list')) $$('#page .col-count .nf').forEach((el) => roll(el, Number(el.dataset.to), true));
     if (focusId && document.getElementById(focusId) && document.activeElement !== document.getElementById(focusId)) document.getElementById(focusId).focus();
   }
@@ -675,119 +674,110 @@
     p.candidates.forEach((c) => { if (c.resume_fetch_status) s[c.resume_fetch_status]++; if (c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')) s.shortlisted_waiting++; });
     return s;
   }
-  function resumeHTML(p) {
-    const s = fetchStatus(p);
-    if (!(s.pending + s.fetching + s.fetched + s.failed + s.no_link)) return '';
-    const running = s.fetching > 0;
-    return `<section class="card strip">
-      <span class="strip-ic">${icon('filedown')}</span>
-      <div style="flex:1;min-width:240px"><p class="strong">Resumes</p><p class="small muted">Candidates are first screened from their roster row. Fetching downloads the resume only for eligible / needs-review candidates, then re-screens them with it. A resume that can't be retrieved moves the candidate to manual review.</p></div>
-      <div class="sum-chips"><span class="badge tone-success">${s.fetched} fetched</span>${s.fetching ? `<span class="badge tone-info">${icon('loader', 'spin')}${s.fetching} fetching…</span>` : ''}<span class="badge tone-neutral">${s.pending} not fetched yet</span>${s.failed ? `<span class="badge tone-danger">${s.failed} failed</span>` : ''}${s.no_link ? `<span class="badge tone-warning">${s.no_link} without a link</span>` : ''}</div>
-      <div class="row">
-        <button class="btn btn-primary" type="button" data-act="fetch-resumes" ${running || s.shortlisted_waiting === 0 ? 'disabled' : ''}>${running ? `${icon('loader', 'spin')}Fetching resumes…` : `${icon('filedown')}Fetch resumes for ${s.shortlisted_waiting} shortlisted`}</button>
-        ${s.failed ? `<button class="btn btn-secondary" type="button" data-act="retry-failed" ${running ? 'disabled' : ''}>Retry failed</button>` : ''}
-      </div>
-      ${UI.fetchError[p.id] ? `<div class="note note-danger" style="flex-basis:100%">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
-    </section>`;
-  }
-  function bannersHTML(p) {
-    const outdated = p.candidates.filter((c) => c.results_outdated).length;
-    if (!(outdated > 0 && !runActive(p) && UI.uploadPhase[p.id] !== 'uploading')) return '';
-    return `<div class="note note-warning" style="align-items:center;flex-wrap:wrap">${icon('warn')}<p style="flex:1;min-width:240px"><span class="strong">${outdated} result${outdated === 1 ? ' was' : 's were'}</span> produced before the criteria were last edited. ${outdated === 1 ? 'It doesn’t' : 'They don’t'} reflect the current criteria until re-screened.</p><button class="btn btn-secondary" type="button" data-act="open-rescreen">${icon('rotate')}Review &amp; re-screen</button></div>`;
-  }
-  // The run card: Multi Step Loader inline in the page. Its steps are run milestones the API really
-  // reports (processed / total). The JD is parsed at upload and resumes have their own button.
-  function runCardHTML(p) {
+  // The whole pipeline in one strip: Pass 1 (sheet) → Fetch resumes → Pass 2 (resume) → Ranked.
+  // Uploads that already include resumes skip the fetch, so they show Screening → Ranked.
+  // Only the next action is a primary button.
+  function stripHTML(p) {
+    const fs = fetchStatus(p);
+    const c = countBy(p.candidates);
     const run = runOf(p);
     const phase = UI.uploadPhase[p.id] || 'idle';
-    const c = countBy(p.candidates);
+    const roster = p.candidates.some((x) => x.resume_fetch_status);
     const unscreened = c.not_evaluated || 0;
-    const resumable = run && run.remaining_candidates ? run : p.runs.find((r) => r.remaining_candidates);
     const active = isActive(run);
-    const busy = active || phase === 'uploading';
-    let state = 'idle';
-    if (phase === 'uploading') state = 'uploading';
-    else if (phase === 'error') state = 'error';
-    else if (active) state = run.status;
-    else if (resumable) state = 'stopped';
-    else if (run && run.total_candidates && run.status === 'completed') state = 'completed';
-    const shown = state === 'stopped' ? resumable : run;
-    const pct = shown && shown.total_candidates ? Math.round((100 * shown.processed_count) / shown.total_candidates) : 0;
-    const st = { idle: ['', '', ''], uploading: ['', '', ''], error: ['', '', ''], running: ['done', 'active', ''], stopping: ['done', 'active', ''], stopped: ['done', 'halt', ''], completed: ['done', 'done', 'done'] }[state];
-    const steps = [
-      ['Screening started', shown && state !== 'idle' && state !== 'uploading' && state !== 'error' ? shown.started_at : 'When you press Screen'],
-      [state === 'stopping' ? 'Stopping' : 'Screening candidates', shown && ['running', 'stopping', 'stopped', 'completed'].includes(state) ? `${shown.processed_count} of ${shown.total_candidates} done${shown.failed_count ? ` · ${shown.failed_count} failed` : ''}` : 'Age limit, then the criteria'],
-      ['Ranked results ready', state === 'stopped' ? 'The rest keep their previous result' : 'Best first, by suitability score'],
+    const resumable = run && run.remaining_candidates ? run : p.runs.find((r) => r.remaining_candidates);
+    const fp = UI.fetchProg[p.id];
+    const p2 = UI.pass2[p.id];
+    const fetching = !!(fp && fp.active);
+    const pass2 = !!(p2 && p2.active);
+    const outdated = p.candidates.filter((x) => x.results_outdated).length;
+    const has = p.candidates.length > 0;
+    const pass1Done = has && !unscreened && !resumable && !active;
+    const fetchDone = pass1Done && !fs.shortlisted_waiting && !fetching && fs.fetched + fs.failed > 0;
+    const pass2Done = fetchDone && !pass2;
+    const s1 = active ? 'active' : resumable ? 'halt' : pass1Done ? 'done' : '';
+    const runSub = active ? `${run.processed_count} of ${run.total_candidates}` : resumable ? `Stopped at ${resumable.processed_count} of ${resumable.total_candidates}` : pass1Done ? `${p.candidates.length - unscreened} screened` : has ? `${unscreened} waiting` : 'No candidates yet';
+    const steps = roster ? [
+      [s1, 'Pass 1 · sheet', runSub],
+      [fetching ? 'active' : fetchDone ? 'done' : '', 'Fetch resumes', fetching ? `${fp.done} of ${fp.total}` : fetchDone ? `${fs.fetched} fetched${fs.failed ? ` · ${fs.failed} failed` : ''}` : fs.shortlisted_waiting ? `${fs.shortlisted_waiting} shortlisted` : 'For shortlisted only'],
+      [pass2 ? 'active' : pass2Done ? 'done' : '', 'Pass 2 · resume', pass2 ? `${p2.done} of ${p2.total}` : pass2Done ? `${fs.fetched} re-screened` : 'After fetching'],
+      [pass2Done && !outdated && !fs.shortlisted_waiting ? 'done' : '', 'Ranked', 'Best first'],
+    ] : [
+      [s1, 'Screening · sheet + resume', runSub],
+      [pass1Done && !outdated ? 'done' : '', 'Ranked', 'Best first'],
     ];
-    const dot = (s) => (s === 'done' ? icon('check') : s === 'active' ? (state === 'stopping' ? icon('square') : icon('loader', 'spin')) : s === 'halt' ? icon('square') : '');
-    let body = '';
-    if (state === 'uploading') body = `<div><div class="row" style="margin-bottom:6px"><span class="badge tone-info">${icon('loader', 'spin')}Uploading</span></div><p class="loader-title">Uploading candidates & matching documents…</p><p class="small muted" style="margin-top:2px">Screening will start automatically as soon as the upload finishes. You can stay on this screen.</p></div>`;
-    else if (state === 'error') body = `<div><p class="loader-title fail">Upload failed</p><p class="small" style="margin-top:2px">${esc(UI.uploadError[p.id])}</p></div><div class="row"><button class="btn btn-secondary" type="button" data-act="back-to-upload">${icon('back')}Back to upload</button></div>`;
-    else if (state === 'running' || state === 'stopping') body = `<div class="row-between" style="align-items:flex-start"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:6px">${badge(run.status)}</div><p class="loader-title">${state === 'stopping' ? 'Stopping. Finishing candidates already in progress…' : 'Screening candidates against the JD criteria…'}</p><p class="small muted" style="margin-top:2px">Each candidate gets the age-limit check first (rule-based, no AI), then one Gemini check of the other criteria. Eligible and needs-review candidates also get certificates, government experience and competencies scored.</p></div><span class="loader-pct num">${pct}%</span></div>
-      <div class="bar"><span style="width:${pct}%"></span></div>
-      <div class="row-between"><span class="small muted num"><b class="fg">${run.processed_count}</b> of ${run.total_candidates} done · <b class="fg">${run.total_candidates - run.processed_count}</b> waiting</span><button class="btn btn-danger" type="button" data-act="stop" ${state === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${state === 'stopping' ? 'Stopping…' : 'Stop'}</button></div>`;
-    else if (state === 'stopped') body = `<div class="row-between" style="align-items:flex-start"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:6px">${badge('stopped')}</div><p class="loader-title">Screening stopped. ${resumable.processed_count}/${resumable.total_candidates} candidates processed.</p><p class="small muted" style="margin-top:2px">The rest keep their previous result. Continue screens only the ${resumable.remaining_candidates} it never reached.</p></div><span class="loader-pct num">${pct}%</span></div>
-      <div class="bar"><span style="width:${pct}%"></span></div>
-      <div class="row"><button class="btn btn-primary" type="button" data-act="continue" data-run="${resumable.id}">${icon('play')}Continue (${resumable.remaining_candidates} remaining)</button>${unscreened ? `<button class="btn btn-secondary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button>` : ''}</div>`;
-    else if (state === 'completed') body = `<div><div class="row" style="margin-bottom:6px">${badge('completed')}</div><p class="loader-title">Screening finished. ${run.processed_count}/${run.total_candidates} candidates processed${run.failed_count ? ` · ${run.failed_count} failed` : ''}.</p><p class="small muted" style="margin-top:2px">Select any card below to see why a candidate got their result.</p></div>${unscreened ? `<div class="row"><button class="btn btn-primary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button></div>` : ''}`;
-    else if (unscreened) body = `<div><p class="loader-title">${plural(unscreened, 'candidate is', 'candidates are')} ready to screen</p><p class="small muted" style="margin-top:2px">Screen only candidates without a result yet. Candidates who already have one are left untouched. Results appear in the columns below as they finish.</p></div><div class="row"><button class="btn btn-primary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button></div>`;
-    else body = `<div><p class="loader-title">${p.candidates.length ? `All ${plural(p.candidates.length, 'candidate')} have a result` : 'No candidates yet'}</p><p class="small muted" style="margin-top:2px">${p.candidates.length ? 'Use Re-screen all to re-evaluate everyone against the current criteria, for example after editing them.' : 'Upload the candidate roster to start.'}</p></div>${p.candidates.length ? '' : `<div class="row"><button class="btn btn-primary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`}`;
-    return `<section class="card loader" aria-live="polite">
-      <ol class="loader-steps">${steps.map(([l, sub], i) => `<li class="lstep ${st[i]}"><span class="dot">${dot(st[i])}</span><span>${l}<small class="num">${esc(sub)}</small></span></li>`).join('')}</ol>
-      <div class="loader-body">
-        ${body}
-        ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
-        <div class="run-foot">
-          <button class="btn btn-ghost btn-sm" type="button" data-act="step" data-n="2" ${busy ? 'disabled' : ''}>${icon('upload', 'ic-sm')}Upload more</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="add-candidate" title="Manually add one candidate (walk-in / late application)">${icon('userplus', 'ic-sm')}Add candidate</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="open-rescreen" ${busy || !p.candidates.length ? 'disabled' : ''} title="Re-evaluate every candidate, including those that already have a result">${icon('rotate', 'ic-sm')}Re-screen all</button>
-          <button class="btn btn-ghost btn-sm" style="color:var(--danger-text);margin-left:auto" type="button" data-act="delete-all" ${busy || !p.candidates.length ? 'disabled' : ''} title="Remove every candidate but keep the JD and criteria">${icon('trash', 'ic-sm')}Delete all candidates</button>
-        </div>
+    // Next action, line and progress.
+    let primary = '', line = '', bar = null, badgeHtml = '';
+    const btn = (act, ic, label, extra = '') => `<button class="btn btn-primary" type="button" data-act="${act}" ${extra}>${icon(ic)}${label}</button>`;
+    if (phase === 'uploading') { line = 'Uploading candidates and matching documents…'; badgeHtml = `<span class="badge tone-info">${icon('loader', 'spin')}Uploading</span>`; }
+    else if (phase === 'error') { line = `Upload failed. ${UI.uploadError[p.id]}`; primary = btn('back-to-upload', 'back', 'Back to upload'); }
+    else if (active) { line = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening… ${run.total_candidates - run.processed_count} waiting.`; bar = run.processed_count / run.total_candidates; badgeHtml = badge(run.status); primary = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
+    else if (resumable) { line = 'Stopped. The rest keep their previous result.'; bar = resumable.processed_count / resumable.total_candidates; badgeHtml = badge('stopped'); primary = btn('continue', 'play', `Continue (${resumable.remaining_candidates} remaining)`, `data-run="${resumable.id}"`); }
+    else if (unscreened) { line = `${plural(unscreened, 'candidate is', 'candidates are')} ready to screen.`; primary = btn('screen-unscreened', 'play', `Screen unscreened (${unscreened})`, 'id="screen-btn"'); }
+    else if (fetching) { line = 'Fetching resumes from the sheet’s links…'; bar = fp.done / fp.total; badgeHtml = badge('fetching'); }
+    else if (pass2) { line = 'Re-screening shortlisted candidates with their resumes…'; bar = p2.done / p2.total; badgeHtml = badge('running'); }
+    else if (roster && fs.shortlisted_waiting) { line = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} a resume.`; primary = btn('fetch-resumes', 'filedown', `Fetch resumes (${fs.shortlisted_waiting})`); }
+    else if (outdated) { line = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; primary = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
+    else if (roster && fs.failed) { line = `${plural(fs.failed, 'resume link')} failed. Those candidates are in manual review.`; primary = btn('retry-failed', 'rotate', `Retry failed (${fs.failed})`); }
+    else if (has) { line = 'All candidates are screened and ranked.'; }
+    else { line = 'Upload the candidate roster to start.'; primary = btn('step', 'upload', 'Upload candidates', 'data-n="2"'); }
+    const secondary = roster && fs.failed && !primary.includes('retry-failed') && !fetching && !pass2 ? `<button class="btn btn-ghost btn-sm" type="button" data-act="retry-failed">${icon('rotate', 'ic-sm')}Retry failed (${fs.failed})</button>` : '';
+    const dot = (st) => (st === 'done' ? icon('check') : st === 'active' ? icon('loader', 'spin') : st === 'halt' ? icon('square') : '');
+    return `<section class="card pipe" aria-live="polite">
+      <div class="pipe-top">
+        <ol class="pipe-steps">${steps.map(([st, l, sub]) => `<li class="pstep ${st}"><span class="dot">${dot(st)}</span><span><b>${l}</b><small class="num">${esc(sub)}</small></span></li>`).join('')}</ol>
+        ${primary ? `<div class="pipe-act">${primary}</div>` : ''}
       </div>
+      ${bar != null ? `<div class="bar"><span style="width:${Math.round(bar * 100)}%"></span></div>` : ''}
+      <div class="pipe-foot">${badgeHtml}<span class="small fg">${esc(line)}</span>${bar != null ? `<span class="small strong num">${Math.round(bar * 100)}%</span>` : ''}<button class="btn-link" type="button" data-act="help" data-topic="screening">How this works</button>${secondary}</div>
+      ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
+      ${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
     </section>`;
   }
+  function viewOf(p) { return UI.viewPick[p.id] || (runActive(p) ? 'board' : 'table'); }
   function listCardHTML(p) {
-    const view = UI.view[p.id] || 'table';
+    const view = viewOf(p);
+    const f = tf(p);
+    const extra = (f.resume !== 'all') + (f.min !== '') + (f.max !== '') + (f.run !== 'all') + (f.order != null);
     return `<div class="card-head">
-        <h2 class="card-title">${icon('users')}Candidates</h2>
-        <div class="row">
-          ${p.candidates.length ? `<div class="seg" role="group" aria-label="View">
-            <button type="button" data-act="view" data-v="board" aria-pressed="${view === 'board'}">${icon('board', 'ic-sm')}Live board</button>
-            <button type="button" data-act="view" data-v="table" aria-pressed="${view === 'table'}">${icon('table', 'ic-sm')}Table</button></div>
-            <span class="chip">${p.candidates.length} total</span>` : ''}
-        </div>
+        <h2 class="card-title">${icon('users')}Candidates ${p.candidates.length ? `<span class="chip">${p.candidates.length}</span>` : ''}</h2>
+        ${p.candidates.length ? `<div class="seg" role="group" aria-label="View">
+          <button type="button" data-act="view" data-v="board" aria-pressed="${view === 'board'}">${icon('board', 'ic-sm')}Live board</button>
+          <button type="button" data-act="view" data-v="table" aria-pressed="${view === 'table'}">${icon('table', 'ic-sm')}Table</button></div>` : ''}
       </div>
-      ${p.candidates.length && view === 'table' ? toolbarHTML(p) : ''}
+      ${p.candidates.length && view === 'table' ? `<div class="filterbar">
+        <label class="search"><span class="sr-only">Search candidates</span>${icon('search')}<input class="input" id="t-search" type="search" placeholder="Search by name, ID or email…" value="${esc(f.q)}" data-tf="q"></label>
+        ${statusSelectHTML(p)}
+        <div class="pop-wrap">
+          <button class="btn btn-secondary" type="button" data-act="filters-toggle" id="filters-btn" aria-expanded="${!!UI.filtersOpen}" aria-controls="filters-pop">${icon('sliders', 'ic-sm')}More filters${extra ? ` <span class="count-dot num">${extra}</span>` : ''}</button>
+          <div class="popover" id="filters-pop" role="dialog" aria-label="More filters" ${UI.filtersOpen ? '' : 'hidden'}>${filtersPopHTML(p)}</div>
+        </div>
+      </div>` : ''}
       <div id="pt-list">${listHTML(p)}</div>`;
   }
   function scoped(p) { const f = tf(p); return p.candidates.filter((c) => f.run === 'all' || c.last_screening_run_id === f.run); }
-  function toolbarHTML(p) {
+  function statusSelectHTML(p) {
+    const f = tf(p), cnt = countBy(scoped(p)), n = scoped(p).length;
+    return `<select class="select" id="t-status" data-tf="status" aria-label="Status">
+      <option value="all" ${f.status === 'all' ? 'selected' : ''}>All statuses (${n})</option>
+      <option value="eligible" ${f.status === 'eligible' ? 'selected' : ''}>Eligible (${cnt.eligible || 0})</option>
+      <option value="needs_review" ${f.status === 'needs_review' ? 'selected' : ''}>Needs manual review (${cnt.needs_review || 0})</option>
+      <option value="not_eligible" ${f.status === 'not_eligible' ? 'selected' : ''}>Not eligible (${cnt.not_eligible || 0})</option>
+      <option value="not_evaluated" ${f.status === 'not_evaluated' ? 'selected' : ''}>Not screened yet (${cnt.not_evaluated || 0})</option></select>`;
+  }
+  function filtersPopHTML(p) {
     const f = tf(p);
     const sc = scoped(p);
-    const cnt = countBy(sc);
     const rc = sc.reduce((a, c) => { if (c.resume_fetch_status) a[c.resume_fetch_status] = (a[c.resume_fetch_status] || 0) + 1; return a; }, {});
     const ranked = (f.order || (p.rank_by_suitability === false ? 'roster' : 'ranked')) === 'ranked';
     const runs = p.runs.filter((r) => p.candidates.some((c) => c.last_screening_run_id === r.id));
-    const sel = f.run !== 'all' && p.runs.find((r) => r.id === f.run);
-    const busy = runActive(p) || UI.uploadPhase[p.id] === 'uploading';
-    return `<div class="row" style="padding:12px 20px;border-bottom:1px solid var(--border);gap:10px">
-      <label class="search"><span class="sr-only">Search candidates</span>${icon('search')}<input class="input" id="t-search" type="search" placeholder="Search by name, ID or email…" value="${esc(f.q)}" data-tf="q"></label>
-      <select class="select" id="t-status" data-tf="status" title="Filter candidates by screening status" aria-label="Status">
-        <option value="all" ${f.status === 'all' ? 'selected' : ''}>All (${sc.length})</option>
-        <option value="eligible" ${f.status === 'eligible' ? 'selected' : ''}>Eligible (${cnt.eligible || 0})</option>
-        <option value="not_evaluated" ${f.status === 'not_evaluated' ? 'selected' : ''}>Not screened yet (${cnt.not_evaluated || 0})</option>
-        <option value="needs_review" ${f.status === 'needs_review' ? 'selected' : ''}>Manual review (${cnt.needs_review || 0})</option>
-        <option value="not_eligible" ${f.status === 'not_eligible' ? 'selected' : ''}>Not eligible (${cnt.not_eligible || 0})</option></select>
-      <select class="select" id="t-resume" data-tf="resume" title="Filter candidates by the state of their resume" aria-label="Resume">
-        <option value="all">All resumes</option>
-        ${[['fetched', 'Resume fetched'], ['pending', 'Not fetched yet'], ['failed', 'Fetch failed'], ['no_link', 'No resume link']].map(([v, l]) => `<option value="${v}" ${f.resume === v ? 'selected' : ''}>${l} (${rc[v] || 0})</option>`).join('')}</select>
-      <select class="select" id="t-order" data-tf="order" title="Order the list best-first by score, or in the original roster order" aria-label="Order">
-        <option value="ranked" ${ranked ? 'selected' : ''}>Ranked: best first</option><option value="roster" ${ranked ? '' : 'selected'}>Roster order</option></select>
-      <span class="row" style="gap:6px" title="Suitability score range (new in the plan)"><input class="input input-sm num" id="t-min" style="width:76px" type="number" min="0" max="100" placeholder="Min" value="${esc(f.min)}" data-tf="min" aria-label="Minimum score"><span class="muted">–</span><input class="input input-sm num" id="t-max" style="width:76px" type="number" min="0" max="100" placeholder="Max" value="${esc(f.max)}" data-tf="max" aria-label="Maximum score"></span>
-      ${runs.length ? `<select class="select" id="t-run" data-tf="run" title="Show only candidates from one particular screening run. Useful after changing criteria and re-screening." aria-label="Screening">
-        <option value="all">All screenings</option>${runs.map((r) => { const n = p.candidates.filter((c) => c.last_screening_run_id === r.id).length; return `<option value="${r.id}" ${f.run === r.id ? 'selected' : ''}>Screening of ${r.started_at} (${plural(n, 'candidate')})</option>`; }).join('')}</select>` : ''}
-      ${sel ? `<button class="btn btn-secondary" type="button" data-act="rescreen-these" ${busy || !sc.length ? 'disabled' : ''} title="Re-evaluate only this screening's candidates against the current criteria">${icon('rotate')}Re-screen these (${sc.length})</button>
-        <button class="btn btn-danger" type="button" data-act="delete-these" ${busy || !sc.length ? 'disabled' : ''} title="Remove only this screening's candidates">${icon('trash')}Delete these (${sc.length})</button>` : ''}
+    return `<div class="stack" style="gap:14px">
+      <label class="field"><span class="label">Resume</span><select class="select" style="width:100%" id="t-resume" data-tf="resume">
+        <option value="all">Any resume state</option>${[['fetched', 'Resume fetched'], ['pending', 'Not fetched yet'], ['failed', 'Fetch failed'], ['no_link', 'No resume link']].map(([v, l]) => `<option value="${v}" ${f.resume === v ? 'selected' : ''}>${l} (${rc[v] || 0})</option>`).join('')}</select></label>
+      <div class="field"><span class="label">Suitability score</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="input num" id="t-min" type="number" min="0" max="100" placeholder="Min" value="${esc(f.min)}" data-tf="min" aria-label="Minimum score"><span class="muted">–</span><input class="input num" id="t-max" type="number" min="0" max="100" placeholder="Max" value="${esc(f.max)}" data-tf="max" aria-label="Maximum score"></span></div>
+      ${runs.length ? `<label class="field"><span class="label">Screening run</span><select class="select" style="width:100%" id="t-run" data-tf="run"><option value="all">All screenings</option>${runs.map((r) => `<option value="${r.id}" ${f.run === r.id ? 'selected' : ''}>${r.started_at} (${plural(p.candidates.filter((c) => c.last_screening_run_id === r.id).length, 'candidate')})</option>`).join('')}</select><span class="hint">Re-screen or delete one run from More actions.</span></label>` : ''}
+      <label class="field"><span class="label">Order</span><select class="select" style="width:100%" id="t-order" data-tf="order"><option value="ranked" ${ranked ? 'selected' : ''}>Ranked: best first</option><option value="roster" ${ranked ? '' : 'selected'}>Roster order</option></select></label>
+      <div class="row-between"><button class="btn btn-ghost btn-sm" type="button" data-act="filters-clear">Clear filters</button><button class="btn btn-primary btn-sm" type="button" data-act="filters-toggle">Done</button></div>
     </div>`;
   }
   function filtered(p) {
@@ -809,26 +799,25 @@
     if (!certs.length) return '<span class="muted">None mentioned in CV</span>';
     return `<ul style="list-style:none;padding:0;min-width:170px">${certs.map((x) => `<li>${esc(x.name)}${x.issuer || x.year ? ` <span class="muted">(${esc([x.issuer, x.year].filter(Boolean).join(', '))})</span>` : ''}</li>`).join('')}</ul>`;
   }
+  // Six columns: Rank, Candidate, Status + tags, Score, Skills %, Resume. Email and certificates live on the review page.
   function listHTML(p) {
-    if (!p.candidates.length) return `<div class="empty"><div class="empty-ic">${icon('users')}</div><p class="strong">No candidates yet</p><p class="small muted">Go to Step 2 to upload the candidate roster.</p><button class="btn btn-secondary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`;
-    if ((UI.view[p.id] || 'board') === 'board') return boardHTML(p);
+    if (!p.candidates.length) return `<div class="empty"><div class="empty-ic">${icon('users')}</div><p class="strong">No candidates yet</p><p class="small muted">Upload the candidate roster to start.</p><button class="btn btn-secondary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`;
+    if (viewOf(p) === 'board') return boardHTML(p);
     const { ranked, list } = filtered(p);
-    if (!list.length) return '<div class="empty"><p class="small fg">No candidates match your search or filter.</p></div>';
-    return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${ranked ? '<th>#</th>' : ''}<th>Candidate</th><th>Score</th><th>Skills match</th><th>Email</th><th>Documents</th><th>Certificates in CV</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((c, i) => `<tr>${ranked ? `<td class="muted strong num">${i + 1}</td>` : ''}
-        <td><div class="cell-name">${esc(c.name || 'Unnamed candidate')}</div><div class="cell-sub num">${esc(c.external_id)}</div></td>
+    if (!list.length) return `<div class="empty"><p class="small fg">No candidates match your search or filters.</p><button class="btn-link" type="button" data-act="filters-clear">Clear filters</button></div>`;
+    return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${ranked ? 'Rank' : 'Row'}</th><th>Candidate</th><th>Status</th><th>Score</th><th>Skills</th><th>Resume</th></tr></thead><tbody>
+      ${list.map((c, i) => `<tr>
+        <td class="muted strong num">${ranked ? i + 1 : c.rosterRow + 1}</td>
+        <td><button class="cell-link" type="button" data-act="open-candidate" data-cid="${c.id}">${esc(c.name || 'Unnamed candidate')}</button><div class="cell-sub num">${esc(c.external_id)}</div></td>
+        <td>${statusBadges(c)}${c.review_note && c.review_tag ? `<p class="cell-note">${esc(c.review_note)}</p>` : ''}</td>
         <td class="strong num">${c.suitability_score != null ? c.suitability_score : '—'}</td>
         <td class="strong num">${c.skill_match_percentage != null ? `${c.skill_match_percentage}%` : '—'}</td>
-        <td>${esc(c.email || '—')}</td>
-        <td>${c.resume_fetch_status ? `<div title="${esc(c.resume_fetch_error || '')}">${badge(c.resume_fetch_status)}${c.resume_fetch_status === 'failed' && c.resume_fetch_error ? `<p class="cell-note">${esc(c.resume_fetch_error)}</p>` : ''}</div>` : badge(c.ingestion_status)}</td>
-        <td>${certCell(c)}</td>
-        <td>${statusBadges(c)}${c.review_note && c.review_tag ? `<p class="cell-note">${esc(c.review_note)}</p>` : ''}</td>
-        <td class="r"><button class="btn-link" type="button" data-act="open-candidate" data-cid="${c.id}">Review ${icon('arrow', 'ic-xs')}</button></td></tr>`).join('')}
+        <td>${c.resume_fetch_status ? `<div title="${esc(c.resume_fetch_error || '')}">${badge(c.resume_fetch_status)}${c.resume_fetch_status === 'failed' && c.resume_fetch_error ? `<p class="cell-note">${esc(c.resume_fetch_error)}</p>` : ''}</div>` : badge(c.ingestion_status)}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
 
   /* ---------- Live board (the signature moment) ---------- */
-  const COLS = [['eligible', 'Ranked by suitability score'], ['needs_review', 'Eligible with exception first, then by score'], ['not_eligible', 'Ranked by suitability score']];
+  const COLS = [['eligible', 'Ranked by suitability score'], ['needs_review', 'Strong exceptions first, then by score'], ['not_eligible', 'Ranked by suitability score']];
   function boardScope(p) {
     const br = UI.boardRun[p.id];
     return p.candidates.filter((c) => c.status !== 'not_evaluated' && (!br || c.last_screening_run_id === br));
@@ -884,7 +873,7 @@
     p.runs.unshift(run);
     UI.runId[p.id] = run.id;
     if (scopeRun) tf(p).run = 'all';
-    if (targets.length) { UI.boardRun[p.id] = run.id; UI.view[p.id] = 'board'; }
+    if (targets.length) { UI.boardRun[p.id] = run.id; UI.viewPick[p.id] = null; }
     if (UI.route === 'profile' && UI.pid === p.id) renderPage();
     if (targets.length) tick(p, run);
   }
@@ -912,8 +901,8 @@
     if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) { if (UI.route === 'dashboard') renderPage(); return; }
     if (!isActive(run)) { renderPage(); return; }
     refresh(p, 'run', 'resume');
-    if ((UI.view[p.id] || 'board') === 'board' && c && c.status !== 'not_evaluated') boardInsert(p, c);
-    else if ((UI.view[p.id] || 'board') === 'table') refresh(p, 'list');
+    if (viewOf(p) === 'board' && c && c.status !== 'not_evaluated') boardInsert(p, c);
+    else if (viewOf(p) === 'table') refresh(p, 'list');
   }
   function stopRun(p) { const r = runOf(p); if (r && r.status === 'running') { r.status = 'stopping'; refresh(p, 'run'); } }
   function continueRun(p, runId) {
@@ -922,29 +911,98 @@
     closeOverlay();
     if (!r.queue || !r.queue.length) r.queue = p.candidates.filter((c) => c.last_screening_run_id !== r.id).slice(0, r.remaining_candidates).map((c) => c.id);
     r.status = 'running'; r.remaining_candidates = 0; r.t = Date.now();
-    UI.runId[p.id] = r.id; UI.boardRun[p.id] = r.id; UI.view[p.id] = 'board';
+    UI.runId[p.id] = r.id; UI.boardRun[p.id] = r.id; UI.viewPick[p.id] = null;
     renderPage();
     tick(p, r);
   }
+  /* ---------- More actions menu ---------- */
+  function menuItemsHTML(p) {
+    const busy = runActive(p) || UI.uploadPhase[p.id] === 'uploading' || !!(UI.fetchProg[p.id] && UI.fetchProg[p.id].active) || !!(UI.pass2[p.id] && UI.pass2[p.id].active);
+    const f = tf(p);
+    const sel = f.run !== 'all' && p.runs.find((r) => r.id === f.run);
+    const sc = sel ? scoped(p) : [];
+    const has = p.candidates.length > 0;
+    const item = (act, ic, label, o = {}) => `<button class="menu-item ${o.danger ? 'danger' : ''}" role="menuitem" type="button" data-act="${act}" ${o.extra || ''} ${o.disabled ? 'disabled' : ''} tabindex="-1">${icon(ic, 'ic-sm')}<span>${label}</span></button>`;
+    return `${item('step', 'upload', has ? 'Upload more' : 'Upload candidates', { extra: 'data-n="2"', disabled: busy })}
+      ${item('add-candidate', 'userplus', 'Add candidate')}
+      ${item('open-rescreen', 'rotate', 'Re-screen all', { disabled: busy || !has })}
+      ${sel ? item('rescreen-these', 'rotate', `Re-screen these (${sc.length})`, { disabled: busy || !sc.length }) : ''}
+      <div class="menu-sep" role="separator"></div>
+      ${sel ? item('delete-these', 'trash', `Delete these (${sc.length})`, { danger: true, disabled: busy || !sc.length }) : ''}
+      ${item('delete-all', 'trash', 'Delete all candidates', { danger: true, disabled: busy || !has })}
+      ${item('delete-profile', 'trash', 'Delete JD', { danger: true, extra: `data-pid="${p.id}" data-from="profile"` })}`;
+  }
+  function closeMenus(focusBtn) {
+    const m = $('#more-menu');
+    if (m && !m.hidden) { m.hidden = true; const b = $('#more-btn'); b.setAttribute('aria-expanded', 'false'); if (focusBtn) b.focus(); }
+    const fp = $('#filters-pop');
+    if (fp && !fp.hidden) { fp.hidden = true; UI.filtersOpen = false; const b = $('#filters-btn'); if (b) { b.setAttribute('aria-expanded', 'false'); if (focusBtn) b.focus(); } }
+  }
+
+  /* ---------- "How this works" ---------- */
+  const HELP = {
+    upload: ['How uploading works', `<ul class="help-list">
+      <li><b>Roster with resume links.</b> Only the sheet. Candidates are screened from their row first; resumes are then downloaded from the links in the sheet for shortlisted candidates.</li>
+      <li><b>Resumes ZIP only.</b> No roster. Each resume (PDF/Word, or one folder per candidate) is one candidate, and the resume is the whole truth: name, contact details and date of birth are read from it, and every resume is screened.</li>
+      <li><b>Roster + resumes ZIP.</b> The sheet (for example a Google Form export) plus a ZIP of resumes. Each resume is matched to its row by the name, email or phone in the file name, and the sheet is checked against the resume.</li>
+      <li>Re-uploading the same roster replaces the candidates already uploaded for this post.</li></ul>`],
+    screening: ['How screening works', `<ul class="help-list">
+      <li><b>Pass 1 · sheet.</b> Every candidate gets the age-limit check first (rule-based, no AI). The other criteria are then checked by the AI against the sheet, and the resume when there is one.</li>
+      <li><b>Fetch resumes.</b> For a roster with resume links, resumes are downloaded only for eligible and needs-review candidates. A link that can’t be opened moves the candidate to manual review; you can retry it.</li>
+      <li><b>Pass 2 · resume.</b> Those candidates are screened again with their resume, and the sheet is checked against it.</li>
+      <li><b>Ranked.</b> Results are grouped (eligible, eligible with exception, needs review, not eligible) and ranked by suitability score within each group. Tags such as government experience never change the order.</li>
+      <li><b>Stop and Continue.</b> Stop lets candidates already in progress finish; the rest keep their previous result. Continue screens only the candidates a stopped run never reached.</li>
+      <li><b>Outdated results.</b> Editing the criteria marks existing results as outdated until they are re-screened. Changes to tolerance, thresholds and weights apply straight away and never need a re-screen.</li></ul>`],
+    rules: ['How criteria and scoring work', `<ul class="help-list">
+      <li><b>Must-have</b> criteria decide eligibility: failing one means not eligible.</li>
+      <li>Everything else is <b>soft</b>. Skills and desirable items are scored and used to rank candidates within each result group.</li>
+      <li>Experience is not scored. Meeting it is a must-have; a small shortfall is handled by the experience tolerance in Advanced scoring rules.</li>
+      <li>Each criterion is marked must-have or soft from the JD’s own wording. Change it with the Must-have tick when editing.</li>
+      <li>Skills: same skill = 1 mark, related skill = the related mark you set, not found = 0, multiplied by each skill’s weight.</li></ul>`],
+    results: ['What the results mean', `<ul class="help-list">
+      <li><b class="pass">Eligible</b>: meets every must-have criterion.</li>
+      <li><b class="pass">Eligible with exception</b>: misses the experience must-have by no more than the post's tolerance, but has strong skills. HR confirms the exception.</li>
+      <li><b class="review">Needs manual review</b>: the system could not decide everything (for example the sheet and resume disagree, or the resume was not retrieved).</li>
+      <li><b class="fail">Not eligible</b>: fails at least one must-have criterion.</li>
+      <li><b>Not screened yet</b>: screening has not been run for this candidate.</li>
+      <li>Ranking: by group in the order above, then by suitability score (skills match, desirable items and competencies such as projects, leadership and communication).</li></ul>`],
+  };
+  function openHelp(topic) {
+    const [title, body] = HELP[topic];
+    openOverlay(`${modalHead(title, 'info')}<div class="modal-body">${body}</div><div class="modal-foot"><button class="btn btn-primary" type="button" data-act="close-overlay" autofocus>Got it</button></div>`);
+  }
+
   async function fetchResumes(p, retry) {
-    if (UI.errors) { UI.fetchError[p.id] = 'Resume fetching is not available right now. Try again in a few minutes.'; refresh(p, 'resume'); return; }
+    if (UI.errors) { UI.fetchError[p.id] = 'Resume fetching is not available right now. Try again in a few minutes.'; refresh(p, 'run'); return; }
     UI.fetchError[p.id] = null;
     const targets = p.candidates.filter((c) => (retry ? c.resume_fetch_status === 'failed' : c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')));
+    if (!targets.length) return;
     targets.forEach((c) => { c.resume_fetch_status = 'fetching'; c.resume_fetch_error = null; });
-    refresh(p, 'resume', 'list');
-    toast('Fetching resumes', `${plural(targets.length, 'resume')} for shortlisted candidates.`, 'info');
-    for (let i = 0; i < targets.length; i++) {
-      await wait(420);
-      const c = targets[i];
+    UI.fetchProg[p.id] = { active: true, done: 0, total: targets.length };
+    refresh(p, 'run', 'list');
+    for (const c of targets) {
+      await wait(380);
       if (!p.candidates.includes(c)) continue;
-      const fails = !retry && (M.hash(c.id) % 6 === 0);
-      if (fails) { c.resume_fetch_status = 'failed'; c.resume_fetch_error = 'The link returned 403: the Google Drive file is not shared.'; }
+      if (!retry && M.hash(c.id) % 6 === 0) { c.resume_fetch_status = 'failed'; c.resume_fetch_error = 'The link returned 403: the Google Drive file is not shared.'; M.applyEvaluation(c, p); }
       else { c.resume_fetch_status = 'fetched'; c.documents = [{ id: 'd1', original_filename: `${M.slug(c.name)}_resume.pdf` }]; }
-      M.applyEvaluation(c, p);
-      refresh(p, 'resume', 'run', 'list');
+      UI.fetchProg[p.id].done++;
+      refresh(p, 'run', 'list');
     }
-    const failed = targets.filter((c) => c.resume_fetch_status === 'failed').length;
-    toast('Resumes fetched', `${targets.length - failed} fetched and re-screened${failed ? `, ${failed} failed (moved to manual review)` : ''}.`, failed ? 'warning' : 'success');
+    UI.fetchProg[p.id].active = false;
+    // Pass 2: the fetched candidates are screened again with their resume.
+    const got = targets.filter((c) => c.resume_fetch_status === 'fetched' && p.candidates.includes(c));
+    UI.pass2[p.id] = { active: got.length > 0, done: 0, total: got.length };
+    refresh(p, 'run');
+    for (const c of got) {
+      await wait(320);
+      M.applyEvaluation(c, p);
+      UI.pass2[p.id].done++;
+      refresh(p, 'run', 'list');
+    }
+    UI.pass2[p.id].active = false;
+    refresh(p, 'run', 'list');
+    const failed = targets.length - got.length;
+    toast('Resumes fetched', `${got.length} re-screened with their resume${failed ? `. ${failed} failed and moved to manual review` : ''}.`, failed ? 'warning' : 'success');
   }
 
   /* ======================================================================
@@ -1003,7 +1061,7 @@
         </tbody></table></div></div></div>
       ${remaining ? `<div class="note note-accent" style="flex-direction:column;gap:10px"><p>The re-screen of <span class="strong">${resumable.started_at}</span> was stopped after ${resumable.processed_count} of ${resumable.total_candidates}. <span class="strong">${remaining}</span> candidate${remaining === 1 ? ' was' : 's were'} never reached.</p><button class="btn btn-primary" type="button" data-act="continue" data-run="${resumable.id}" style="align-self:flex-start">${icon('play')}Continue with the remaining ${remaining}</button></div>` : ''}
       ${outdated ? `<div class="note note-warning" style="flex-direction:column;gap:10px"><p class="row" style="align-items:flex-start;flex-wrap:nowrap">${icon('warn', 'review')}<span><span class="strong">${outdated}</span> result${outdated === 1 ? ' was' : 's were'} produced before the criteria were last edited, so ${outdated === 1 ? 'it doesn’t' : 'they don’t'} reflect the current criteria.</span></p><button class="btn ${remaining ? 'btn-secondary' : 'btn-primary'}" type="button" data-act="rs-outdated" style="align-self:flex-start">${icon('rotate')}Re-screen only the ${outdated} outdated</button></div>` : ''}
-      ${nothing ? `<div class="note note-success">${icon('ok')}<p>Nothing has changed since these results were produced. Every result already reflects the current criteria. Re-screening uses one Gemini call per candidate. Do you still want to re-screen all ${total}?</p></div>` : ''}
+      ${nothing ? `<div class="note note-success">${icon('ok')}<p>Nothing has changed since these results were produced. Every result already reflects the current criteria. Re-screening checks every candidate again, which takes time. Do you still want to re-screen all ${total}?</p></div>` : ''}
       <p class="xs muted">Changes to the experience tolerance, thresholds, suitability weights and skill weights are applied to existing results straight away, so they never need a re-screen.</p>
     </div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay">Cancel</button><button class="btn ${nothing ? 'btn-primary' : 'btn-secondary'}" type="button" data-act="rs-all" ${total ? '' : 'disabled'}>${icon('rotate')}${nothing ? `Yes, re-screen all ${total}` : `Re-screen all ${total}`}</button></div>`, { wide: true });
   }
@@ -1236,13 +1294,7 @@
         ${kpi('users', '', 'Total', p.candidates.length)}${kpi('ok', 'pass', 'Eligible', groups.eligible || 0)}${kpi('badgecheck', 'pass', 'Eligible with exception', groups.eligible_with_exception || 0)}
         ${kpi('help', 'review', 'Needs review', groups.needs_review || 0)}${kpi('no', 'fail', 'Not eligible', groups.not_eligible || 0)}${kpi('clock', '', 'Not screened yet', groups.not_evaluated || 0)}
       </div>
-      <details class="card explain-card"><summary>${icon('info')}What do these results mean?</summary><ul class="help stack" style="gap:6px;padding:0 20px 16px 40px">
-        <li><span class="strong pass">Eligible</span>: meets every must-have criterion.</li>
-        <li><span class="strong pass">Eligible with exception</span>: misses the experience must-have by no more than the post's tolerance, but has strong skills. HR confirms the exception.</li>
-        <li><span class="strong review">Needs manual review</span>: the system could not decide everything (e.g. sheet and resume disagree, resume not retrieved).</li>
-        <li><span class="strong fail">Not eligible</span>: fails at least one must-have criterion.</li>
-        <li><span class="strong muted">Not screened yet</span>: screening has not been run for this candidate.</li>
-        <li>Ranking: by group in the order above, then by <span class="strong">suitability score</span> (skills match, desirable items and competencies such as projects, leadership and communication). Tags such as government experience never change the order. Use the filter instead.</li></ul></details>
+      <p class="small muted">Grouped by result, best first within each group. <button class="btn-link" type="button" data-act="help" data-topic="results">What do these results mean?</button></p>
       <section class="card" style="overflow:hidden">
         <div class="row-between" style="padding:12px 16px;border-bottom:1px solid var(--border)">
           <div class="seg seg-wrap" role="group" aria-label="Status filter">${RFILTERS.map(([v, l, ic]) => `<button type="button" data-act="rf-status" data-v="${v || ''}" aria-pressed="${f.status === v}">${icon(ic, 'ic-sm')}${l}</button>`).join('')}</div>
@@ -1304,6 +1356,8 @@
   function markOutdated(p) { p.candidates.forEach((c) => { if (c.computed_status) c.results_outdated = true; }); p.criteriaEditedAt = now(); UI.prompted[p.id] = false; }
 
   document.addEventListener('click', async (e) => {
+    if (!e.target.closest('.menu-wrap') && !e.target.closest('.pop-wrap')) closeMenus();
+    else if (e.target.closest('.menu-item')) closeMenus();
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
     const a = el.dataset.act;
@@ -1361,7 +1415,16 @@
       case 'file-remove': UI.files[p.id][el.dataset.kind] = null; renderPage(); break;
       case 'upload': doUpload(p); break;
       /* results */
-      case 'view': UI.view[p.id] = el.dataset.v; refresh(p, 'listcard'); break;
+      case 'view': UI.viewPick[p.id] = el.dataset.v; refresh(p, 'listcard'); break;
+      case 'menu-toggle': {
+        const m = $('#more-menu'); const open = m.hidden;
+        closeMenus();
+        if (open) { m.innerHTML = menuItemsHTML(p); m.hidden = false; el.setAttribute('aria-expanded', 'true'); const first = $('.menu-item:not(:disabled)', m); if (first) first.focus(); }
+        break;
+      }
+      case 'filters-toggle': { const open = !UI.filtersOpen; closeMenus(!open); UI.filtersOpen = open; const fp = $('#filters-pop'); if (fp) { fp.hidden = !open; $('#filters-btn').setAttribute('aria-expanded', String(open)); if (open) { const f1 = $('select, input', fp); if (f1) f1.focus(); } } break; }
+      case 'filters-clear': { const f = tf(p); Object.assign(f, { q: '', status: 'all', resume: 'all', order: null, run: 'all', min: '', max: '' }); refresh(p, 'listcard'); break; }
+      case 'help': openHelp(el.dataset.topic); break;
       case 'screen-unscreened': { const s = stateful(el, 'Starting…', 'Started'); await wait(500); if (UI.errors) { s.restore(); startScreening(p, {}); break; } await s.done(); startScreening(p, {}); break; }
       case 'stop': stopRun(p); break;
       case 'continue': { const pp = UI.rescreenScope && $('#overlay .modal') ? prof(UI.rescreenScope.pid) : p; continueRun(pp, el.dataset.run); break; }
@@ -1411,6 +1474,12 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('#overlay').innerHTML) { closeOverlay(); return; }
+    if (e.key === 'Escape' && ($('#more-menu:not([hidden])') || $('#filters-pop:not([hidden])'))) { closeMenus(true); return; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest('#more-menu')) {
+      e.preventDefault();
+      const items = $$('#more-menu .menu-item:not(:disabled)'); const i = items.indexOf(e.target);
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.pcard')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Enter' && e.target.matches('[data-new-skill]')) { e.preventDefault(); $(`[data-act="skill-add"][data-owner="${e.target.dataset.newSkill}"]`).click(); }
     if (e.key === 'Tab' && $('#overlay').innerHTML) {
@@ -1475,6 +1544,7 @@
     if (t.id === 'ac-external_id') { $('#ac-submit').disabled = !t.value.trim(); }
     if (t.id === 'ov-reason') UI.override.reason = t.value;
   });
+  document.addEventListener('toggle', (e) => { if (e.target.id === 'adv-rules') UI.advOpen = e.target.open; }, true);
   document.addEventListener('change', (e) => {
     const t = e.target, p = curP();
     if (t.dataset.tf && !['q', 'min', 'max'].includes(t.dataset.tf)) { tf(p)[t.dataset.tf] = t.value; refresh(p, 'listcard'); return; }
