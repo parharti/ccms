@@ -67,6 +67,7 @@
     filedown: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     board: '<path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/>',
     table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     bug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/>',
   };
   const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[n] || ''}</svg>`;
@@ -226,8 +227,7 @@
         <header class="topbar">
           <div class="topbar-text"><h1 id="tb-title"></h1><p id="tb-sub"></p></div>
           <span class="conn">Connected</span>
-          <button class="btn btn-secondary" type="button" data-act="theme" id="theme-btn"></button>
-          <div class="avatar" aria-hidden="true">hr</div>
+          <button class="btn btn-ghost btn-icon" type="button" data-act="theme" id="theme-btn"></button>
         </header>
         <main class="content" id="page"></main>
       </div>
@@ -236,8 +236,9 @@
   function paintTheme() {
     const b = $('#theme-btn'); if (!b) return;
     const d = isDark();
-    b.innerHTML = `${icon(d ? 'sun' : 'moon')}<span class="theme-label">${d ? 'Light mode' : 'Dark mode'}</span>`;
+    b.innerHTML = icon(d ? 'sun' : 'moon');
     b.title = d ? 'Switch to light mode' : 'Switch to dark mode';
+    b.setAttribute('aria-label', b.title);
   }
 
   /* ======================================================================
@@ -262,7 +263,7 @@
     const nav = r === 'dashboard' ? 'dashboard' : r === 'settings' ? 'settings' : 'profiles';
     $$('.sb-link[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (entering && r === 'profile') UI.prompted[UI.pid] = false;
-    if (entering && r === 'candidate') { UI.freshCandidate = true; UI.override.open = false; UI.screenError = null; }
+    if (entering && r === 'candidate') { UI.freshCandidate = true; UI.screenError = null; UI.ctab = 'overview'; UI.genDone = false; }
     renderPage();
     if (entering) window.scrollTo(0, 0);
   }
@@ -273,6 +274,7 @@
     afterRender();
   }
   function afterRender() {
+    if (UI.route === 'results') $$('#page .nf').forEach((el, i) => later(() => rollFromZero(el, Number(el.dataset.to)), i * 60));
     if (UI.route === 'dashboard') {
       $$('#page .nf').forEach((el, i) => later(() => rollFromZero(el, Number(el.dataset.to)), i * 70));
       $$('.kpi').forEach((k) => {
@@ -289,10 +291,16 @@
         if (outdated > 0 && !runActive(p) && !UI.prompted[p.id] && UI.uploadPhase[p.id] !== 'uploading') { UI.prompted[p.id] = true; later(() => openRescreen(p, {}), 250); }
       }
     }
-    if (UI.route === 'candidate' && UI.freshCandidate) {
+    if (UI.route === 'candidate') {
+      placeStepInd(true);
+      const ring = $('#page .ring-val');
+      if (ring) {
+        if (UI.freshCandidate && !reduced()) requestAnimationFrame(() => requestAnimationFrame(() => { ring.style.transition = 'stroke-dashoffset .8s cubic-bezier(.2,.75,.25,1)'; ring.style.strokeDashoffset = ring.dataset.off; }));
+        else ring.style.strokeDashoffset = ring.dataset.off;
+      }
       UI.freshCandidate = false;
-      // Text Generate Effect: plays once when the candidate page opens; never on later re-renders.
-      if (!reduced()) $$('#page .reason[data-gen]').forEach((p) => textGenerate(p));
+      // Text Generate Effect: plays the first time the reasoning is shown on each visit; never on later re-renders.
+      if ((UI.ctab || 'overview') === 'criteria' && !UI.genDone) { UI.genDone = true; if (!reduced()) $$('#page .reason[data-gen]').forEach((el) => textGenerate(el)); }
     }
   }
   function textGenerate(el) {
@@ -366,32 +374,41 @@
   /* ======================================================================
      Job profiles
      ====================================================================== */
+  function distBar(p) {
+    const c = countBy(p.candidates);
+    const n = p.candidates.length || 1;
+    const seg = (k, v) => (v ? `<i style="width:${(100 * v) / n}%;background:var(--${k})"></i>` : '');
+    return `<div class="dist" aria-hidden="true">${seg('success', c.eligible || 0)}${seg('warning', c.needs_review || 0)}${seg('danger', c.not_eligible || 0)}${seg('border-strong', c.not_evaluated || 0)}</div>
+      <p class="xs muted num">${c.eligible || 0} eligible · ${c.needs_review || 0} review · ${c.not_eligible || 0} not eligible${c.not_evaluated ? ` · ${c.not_evaluated} not screened` : ''}</p>`;
+  }
   function profilesHTML() {
     return `<div class="stack-lg">
-      <div class="page-head">
-        <div><h2>Job profiles</h2><p>Upload a JD PDF. Gemini extracts posts, criteria, and age relaxation rules automatically.</p></div>
-        <div>
-          <input type="file" id="jd-file" accept="application/pdf" class="sr-only" hidden data-file="jd">
-          <button class="btn btn-primary" type="button" data-act="pick-jd" ${UI.jdBusy ? 'disabled' : ''}>${UI.jdBusy ? `${icon('loader', 'spin')}Parsing JD…` : `${icon('upload')}Upload JD PDF`}</button>
-        </div>
-      </div>
+      <div class="page-head"><div><h2>Job profiles</h2><p>Upload a JD PDF. Gemini extracts posts, criteria, and age relaxation rules automatically.</p></div></div>
       ${UI.jdError ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
       ${UI.jdResult ? `<div class="note note-success">${icon('ok')}<div>${esc(UI.jdResult.text)}${UI.jdResult.warnings.length ? `<ul style="padding-left:18px;margin-top:4px" class="review">${UI.jdResult.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div></div>` : ''}
-      ${S.profiles.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No job profiles yet</p><p class="small muted">Upload a recruitment JD PDF above to auto-create your first job profile and its screening criteria.</p></div>` : `
-      <div class="pgrid">${S.profiles.map((p) => `
+      <input type="file" id="jd-file" accept="application/pdf" hidden data-file="jd">
+      <div class="pgrid">
+        <button class="pnew" type="button" data-act="pick-jd" data-drop="jd" ${UI.jdBusy ? 'disabled' : ''}>
+          <span class="pnew-ic">${UI.jdBusy ? icon('loader', 'spin') : icon('upload')}</span>
+          <strong>${UI.jdBusy ? 'Parsing JD…' : 'Upload JD PDF'}</strong>
+          <span class="small muted">${UI.jdBusy ? 'Reading posts, criteria and relaxation rules.' : 'Drop a PDF here or browse. One job profile is created per post in the JD.'}</span>
+        </button>
+        ${S.profiles.map((p) => `
         <article class="card pcard" data-act="open-profile" data-pid="${p.id}" tabindex="0" role="link" aria-label="Open ${esc(p.title)}">
-          <div class="row-between" style="align-items:flex-start">
+          <div class="row-between" style="align-items:flex-start;flex-wrap:nowrap">
             <div style="min-width:0"><h3>${esc(p.title)}</h3>${p.method_of_recruitment ? `<p class="small muted" style="margin-top:2px">${esc(p.method_of_recruitment)}</p>` : ''}</div>
-            <button class="btn btn-danger btn-sm" type="button" data-act="delete-profile" data-pid="${p.id}" title="Delete this JD and all its data" aria-label="Delete job profile">${icon('trash', 'ic-sm')}Delete</button>
+            <button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="delete-profile" data-pid="${p.id}" title="Delete this JD and all its data" aria-label="Delete ${esc(p.title)}">${icon('trash', 'ic-sm')}</button>
           </div>
           <div class="row">
             ${p.base_age_min != null && p.base_age_max != null ? `<span class="chip">Age ${p.base_age_min}–${p.base_age_max}</span>` : ''}
-            <span class="chip chip-dark">${plural(p.criteria.length, 'criterion', 'criteria')}</span>
+            <span class="chip">${plural(p.criteria.length, 'criterion', 'criteria')}</span>
             ${p.age_relaxation_rules.length ? `<span class="chip">${plural(p.age_relaxation_rules.length, 'relaxation rule')}</span>` : ''}
-            ${p.candidates.length ? `<span class="chip">${plural(p.candidates.length, 'candidate')}</span>` : ''}
           </div>
+          ${p.candidates.length ? `<div class="stack" style="gap:6px"><p class="small strong">${plural(p.candidates.length, 'candidate')}</p>${distBar(p)}</div>` : '<p class="small muted">No candidates yet. Next step: confirm the criteria.</p>'}
           <span class="open">Open profile ${icon('arrow', 'ic-sm')}</span>
-        </article>`).join('')}</div>`}
+        </article>`).join('')}
+      </div>
+      ${S.profiles.length === 0 ? `<div class="empty"><p class="strong">No job profiles yet</p><p class="small muted">Upload a recruitment JD PDF above to auto-create your first job profile and its screening criteria.</p></div>` : ''}
     </div>`;
   }
   async function uploadJD(file) {
@@ -425,7 +442,7 @@
   const STEPS = [[1, 'JD criteria'], [2, 'Upload candidates'], [3, 'Results']];
   const STEP_INSTRUCTIONS = {
     1: 'Check the criteria below. Edit anything that looks wrong, then press Confirm criteria.',
-    2: 'Upload the two files below, then press Upload & Start Screening.',
+    2: 'Choose what you are uploading, add the file, then press Upload & Start Screening.',
     3: 'Results for every candidate are listed below.',
   };
   function profileHTML() {
@@ -434,33 +451,32 @@
     const step = stepOf(p);
     const reachable = (n) => (n === 3 ? p.candidates.length > 0 || !!UI.runId[p.id] || (UI.uploadPhase[p.id] || 'idle') !== 'idle' || step === 3 : true);
     return `<div class="stack-lg">
-      <div class="page-head">
-        <div><h2>${esc(p.title)}</h2><p>${esc(p.method_of_recruitment || 'Job profile')}${p.pay_scale ? ` · ${esc(p.pay_scale)}` : ''}</p></div>
-        <div class="row">
-          <button class="btn btn-secondary" type="button" data-act="open-results" data-pid="${p.id}">${icon('chart')}Full report</button>
-          <button class="btn btn-danger" type="button" data-act="delete-profile" data-pid="${p.id}" data-from="profile" title="Delete this JD and all its data">${icon('trash')}Delete JD</button>
+      <div class="stack" style="gap:10px">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="#profiles">Job profiles</a>${icon('chev', 'ic-sm')}<span>${esc(p.title)}</span></nav>
+        <div class="page-head">
+          <div><h2>${esc(p.title)}</h2><p>${esc(p.method_of_recruitment || 'Job profile')}${p.pay_scale ? ` · ${esc(p.pay_scale)}` : ''}${p.candidates.length ? ` · ${plural(p.candidates.length, 'candidate')}` : ''}</p></div>
+          <div class="row">
+            <button class="btn btn-secondary" type="button" data-act="open-results" data-pid="${p.id}">${icon('chart')}Full report</button>
+            <button class="btn btn-ghost" type="button" data-act="delete-profile" data-pid="${p.id}" data-from="profile" title="Delete this JD and all its data" style="color:var(--danger-text)">${icon('trash')}Delete JD</button>
+          </div>
         </div>
       </div>
-      <div class="card stepper">
-        <div class="steps" role="tablist" aria-label="Job profile steps">
-          <span class="step-ind" aria-hidden="true"></span>
-          ${STEPS.map(([n, l], i) => `${i ? `<span class="step-line ${step > i ? 'done' : ''}" aria-hidden="true"></span>` : ''}
-            <button class="step-btn ${step === n ? 'active' : step > n ? 'done' : ''}" role="tab" aria-selected="${step === n}" type="button" data-act="step" data-n="${n}" ${reachable(n) ? '' : 'disabled'}>
-              <span class="step-num">${step > n ? icon('check', 'ic-xs') : n}</span><span><span class="s1">Step ${n}</span><span class="s2">${l}</span></span>
-            </button>`).join('')}
+      <div class="stack" style="gap:8px">
+        <div class="tabs" role="tablist" aria-label="Job profile steps">
+          <span class="tab-ind" aria-hidden="true"></span>
+          ${STEPS.map(([n, l]) => `<button class="tab" role="tab" type="button" data-act="step" data-n="${n}" aria-selected="${step === n}" ${reachable(n) ? '' : 'disabled title="Upload candidates first"'}><span class="step ${step > n || (n < 3 && p.candidates.length && step !== n) ? 'done' : ''}">${step > n || (n < 3 && p.candidates.length && step !== n) ? icon('check') : n}</span>${l}</button>`).join('')}
         </div>
-        <p class="step-instr">${STEP_INSTRUCTIONS[step]}</p>
+        <p class="small muted">${STEP_INSTRUCTIONS[step]}</p>
       </div>
       ${step === 1 ? step1HTML(p) : step === 2 ? step2HTML(p) : step3HTML(p)}
     </div>`;
   }
+  // Animated Tabs: the white pill slides to the selected step.
   function placeStepInd(instant) {
-    const ind = $('.step-ind'), act = $('.step-btn.active');
-    if (!ind || !act) return;
+    const ind = $('.tab-ind'), act = $('.tab[aria-selected="true"]');
+    if (!ind || !act || !act.offsetWidth) return;
     if (instant) ind.style.transition = 'none';
     ind.style.width = `${act.offsetWidth}px`;
-    ind.style.height = `${act.offsetHeight}px`;
-    ind.style.top = `${act.offsetTop}px`;
     ind.style.transform = `translateX(${act.offsetLeft}px)`;
     if (instant) { void ind.offsetWidth; ind.style.transition = ''; }
   }
@@ -474,21 +490,36 @@
   }
   const rulesTotal = (d) => (Number(d.wS) || 0) + (Number(d.wD) || 0) + d.comps.reduce((a, c) => a + (Number(c.weight) || 0), 0);
   function rulesTotalHTML(d) { const t = rulesTotal(d); return `<span class="small strong num ${t === 100 ? 'pass' : 'fail'}" id="rules-total">${t} / 100</span>`; }
+  const TYPE_IC = { age: 'calendar', education: 'award', experience: 'briefcase', skill: 'sliders', other: 'tag' };
   function step1HTML(p) {
     const d = rulesDraft(p);
+    const c = UI.crit;
+    const must = p.criteria.filter((x) => x.is_essential).length;
     const numField = (key, labelText, hintText, step) => `<label class="field"><span class="label">${labelText}</span><input class="input" type="number" min="0" step="${step || 1}" value="${esc(d[key])}" data-rule="${key}"><span class="hint">${hintText}</span></label>`;
     const markRow = (name, key, idx) => `<li>${idx == null ? `<span class="name">${esc(name)}</span>` : `<input class="input input-sm" style="flex:1;min-width:0" value="${esc(name)}" placeholder="Field name, e.g. Problem solving" data-comp-name="${idx}" aria-label="Field name">`}
       <input class="input input-sm num" type="number" min="0" max="100" value="${esc(idx == null ? d[key] : d.comps[idx].weight)}" ${idx == null ? `data-rule="${key}"` : `data-comp-w="${idx}"`} aria-label="${esc(name || 'Field')} marks">
       ${idx == null ? '<span style="width:32px"></span>' : `<button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="comp-remove" data-i="${idx}" aria-label="Remove ${esc(name)}">${icon('trash', 'ic-sm')}</button>`}</li>`;
     const total = rulesTotal(d);
-    const c = UI.crit;
-    return `<section class="card card-pad stack maxw">
-        <h2 class="card-title">${icon('sliders')}Screening rules for this post</h2>
-        <p class="small muted"><span class="strong">Must-have</span> criteria decide eligibility: failing one means not eligible. Everything else is <span class="strong">soft</span>. Skills and desirable items are scored and used to rank candidates within each result group. Experience is not scored: meeting the requirement is a must-have, and a small shortfall is handled by the tolerance below. Gemini marks each criterion from the JD's own wording; change it with the Must-have tick below.</p>
-        <div class="grid2">
-          ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
-          ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance AND at least this skills match → tagged “Strong candidate, with exception”.')}
+    return `<div class="split">
+      <section class="stack" style="min-width:0">
+        <div class="row-between">
+          <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Auto-extracted from the JD. Edit, add or remove anything, then confirm.</p></div>
+          <button class="btn btn-secondary" type="button" data-act="crit-add-toggle" aria-expanded="${c.adding}">${icon('plus')}Add criterion</button>
         </div>
+        ${p.base_age_min != null ? `<div class="note note-info" style="padding:10px 14px">${icon('calendar')}<span>Base age range: <span class="strong">${p.base_age_min}–${p.base_age_max}</span>${p.age_relaxation_rules.length ? ` · ${plural(p.age_relaxation_rules.length, 'category relaxation rule')} apply automatically (${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')})` : ''}</span></div>` : ''}
+        ${c.adding ? `<div class="card card-pad">${critFormHTML(c.newc, 'new')}</div>` : ''}
+        ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
+        ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
+        <div class="card confirm-bar">
+          <span class="small muted num">${plural(p.criteria.length, 'criterion', 'criteria')} · ${must} must-have</span>
+          <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button>
+        </div>
+      </section>
+      <aside class="card card-pad stack side-card">
+        <h3 class="card-title">${icon('sliders')}Screening rules for this post</h3>
+        <details class="explain"><summary>How must-have and soft criteria work</summary><p class="small muted"><span class="strong">Must-have</span> criteria decide eligibility: failing one means not eligible. Everything else is <span class="strong">soft</span>. Skills and desirable items are scored and used to rank candidates within each result group. Experience is not scored: meeting the requirement is a must-have, and a small shortfall is handled by the tolerance below. Gemini marks each criterion from the JD's own wording; change it with the Must-have tick.</p></details>
+        ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
+        ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance AND at least this skills match → tagged “Strong candidate, with exception”.')}
         <div class="stack" style="gap:8px">
           <div class="row-between"><p class="small strong">Scoring marks (total must be 100)</p>${rulesTotalHTML(d)}</div>
           <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
@@ -497,41 +528,28 @@
         <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Show results ranked by suitability score (best first) by default</label>
         <div class="row">
           <button class="btn btn-primary" type="button" data-act="save-rules" id="save-rules" ${total !== 100 ? 'disabled title="Scoring marks must add up to 100"' : ''}>${icon('save')}Save rules</button>
-          ${UI.rulesSaved[p.id] ? `<span class="small pass strong">Saved. Applies on the next screening.</span>` : ''}
+          ${UI.rulesSaved[p.id] ? '<span class="small pass strong">Saved. Applies on the next screening.</span>' : ''}
         </div>
-      </section>
-      <section class="card card-pad stack maxw">
-        <div class="row-between" style="align-items:flex-start">
-          <div><h2 class="card-title">${icon('edit')}Review JD criteria</h2><p class="small muted" style="margin-top:4px">These were auto-extracted from the JD. Edit, add or remove anything, then confirm to continue.</p></div>
-          <button class="btn btn-secondary" type="button" data-act="crit-add-toggle">${icon('plus')}Add criterion</button>
-        </div>
-        ${p.base_age_min != null ? `<div class="note note-info" style="padding:8px 12px">${icon('info')}<span>Base age range: ${p.base_age_min}–${p.base_age_max}${p.age_relaxation_rules.length ? ` · ${plural(p.age_relaxation_rules.length, 'category relaxation rule')} apply automatically` : ''}</span></div>` : ''}
-        ${c.adding ? critFormHTML(c.newc, 'new') : ''}
-        <div class="stack" style="gap:8px">
-          ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="crit-item">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
-          ${p.criteria.length === 0 ? '<p class="small muted">No criteria yet. Add one above.</p>' : ''}
-        </div>
-        <div class="row" style="justify-content:flex-end;border-top:1px solid var(--border);padding-top:14px">
-          <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button>
-        </div>
-      </section>`;
+      </aside>
+    </div>`;
   }
   function critViewHTML(cr) {
-    return `<div class="crit-item">
-      <div class="row-between" style="align-items:flex-start">
-        <div style="min-width:0;flex:1" class="stack" >
-          <div class="crit-chips"><span class="ctype">${cr.type}</span>${cr.is_essential ? '<span class="cmust">Must-have</span>' : ''}
+    return `<article class="card critc">
+      <span class="crit-ic">${icon(TYPE_IC[cr.type] || 'tag')}</span>
+      <div class="stack" style="gap:8px;min-width:0;flex:1">
+        <div class="row-between" style="flex-wrap:nowrap;align-items:flex-start">
+          <div class="crit-chips"><span class="ctype">${cr.type}</span>${cr.is_essential ? '<span class="cmust">Must-have</span>' : '<span class="chip" style="height:22px;font-size:12px">Soft</span>'}
             ${cr.type === 'skill' && cr.is_essential && cr.required_match_percentage != null ? `<span class="cmin">Minimum ${cr.required_match_percentage}% match required</span>` : ''}
             ${cr.type === 'skill' && !(cr.is_essential && cr.required_match_percentage != null) ? '<span class="chip" style="height:22px;font-size:12px">Information only</span>' : ''}</div>
-          <p class="small fg">${esc(cr.description)}</p>
+          <div class="row" style="flex:none;gap:2px">
+            <button class="btn btn-ghost btn-icon btn-sm" style="width:34px" type="button" data-act="crit-edit" data-id="${cr.id}" title="Edit criterion" aria-label="Edit criterion">${icon('edit', 'ic-sm')}</button>
+            <button class="btn btn-ghost btn-icon btn-sm" style="width:34px;color:var(--danger-text)" type="button" data-act="crit-delete" data-id="${cr.id}" title="Delete criterion" aria-label="Delete criterion">${icon('trash', 'ic-sm')}</button>
+          </div>
         </div>
-        <div class="row" style="flex:none">
-          <button class="btn btn-secondary btn-sm" type="button" data-act="crit-edit" data-id="${cr.id}" title="Edit criterion">${icon('edit', 'ic-sm')}Edit</button>
-          <button class="btn btn-danger btn-sm" type="button" data-act="crit-delete" data-id="${cr.id}" title="Delete criterion">${icon('trash', 'ic-sm')}Delete</button>
-        </div>
+        <p class="fg" style="font-size:15px">${esc(cr.description)}</p>
+        ${cr.type === 'skill' && cr.skill_items ? skillEditorHTML(cr.skill_items, cr.related_mark, false, cr.id) : ''}
       </div>
-      ${cr.type === 'skill' && cr.skill_items ? skillEditorHTML(cr.skill_items, cr.related_mark, false, cr.id) : ''}
-    </div>`;
+    </article>`;
   }
   function skillEditorHTML(items, related, editable, owner) {
     const scored = items.filter((i) => i.weight > 0);
@@ -575,29 +593,40 @@
     const can = (!needsRoster || f.roster) && (!needsZip || f.zip);
     const missing = needsRoster && !f.roster && needsZip && !f.zip ? 'Add the roster and the resumes ZIP to continue' : needsRoster && !f.roster ? 'Add the roster to continue' : 'Add the resumes ZIP to continue';
     const busy = UI.uploadPhase[p.id] === 'uploading';
-    const slot = (kind, labelText, hint, ic, accept) => f[kind]
-      ? `<div class="slot-file"><div class="slot-ic">${icon('ok')}</div><div class="slot-text"><strong>${esc(f[kind].name)}</strong><span>${fmtBytes(f[kind].size)} · ${labelText}</span></div><button class="btn btn-secondary btn-sm" type="button" data-act="file-remove" data-kind="${kind}" title="Remove file">${icon('x', 'ic-sm')}Remove</button></div>`
-      : `<label class="slot" data-drop="${kind}"><div class="slot-ic">${icon(ic)}</div><div class="slot-text"><strong>${labelText}</strong><span>${hint}</span></div><span class="slot-browse">Browse or drop</span><input type="file" class="sr-only" hidden accept="${accept}" data-file="${kind}"></label>`;
+    const ART = { roster: [['sheet', 'Roster'], ['link', 'Resume links']], resumes: [['zip', 'Resumes ZIP']], roster_resumes: [['sheet', 'Roster'], ['zip', 'Resumes ZIP']] };
+    const NEEDS = { roster: 'You add: the roster', resumes: 'You add: the resumes ZIP', roster_resumes: 'You add: roster + resumes ZIP' };
+    const drop = (kind, labelText, hint, ic, accept) => f[kind]
+      ? `<div class="drop has"><div class="slot-ic">${icon('ok')}</div><strong>${esc(f[kind].name)}</strong><span class="small muted">${fmtBytes(f[kind].size)} · ${labelText}</span><button class="btn btn-secondary btn-sm" type="button" data-act="file-remove" data-kind="${kind}" title="Remove file">${icon('x', 'ic-sm')}Remove</button></div>`
+      : `<label class="drop" data-drop="${kind}"><div class="slot-ic">${icon(ic)}</div><strong>${labelText}</strong><span class="small muted">${hint}</span><span class="slot-browse">Browse or drop here</span><input type="file" hidden accept="${accept}" data-file="${kind}"></label>`;
     const s = UI.showSummary[p.id] && p.uploadSummary;
-    return `<div class="stack-lg" style="max-width:720px">
+    return `<div class="stack-lg">
       <button class="back" type="button" data-act="step" data-n="1">${icon('back', 'ic-sm')}Back to criteria</button>
-      <section class="card card-pad stack">
-        <h2 class="card-title">${icon('upload')}Upload candidates</h2>
-        <fieldset class="modes" ${busy ? 'disabled' : ''}>
-          <legend>What are you uploading?</legend>
-          ${MODES.map((m) => `<label class="mode ${mode === m.value ? 'on' : ''}"><input type="radio" name="upload-mode" value="${m.value}" ${mode === m.value ? 'checked' : ''} data-mode><span><strong>${m.title}</strong><span>${m.description}</span></span></label>`).join('')}
+      <section class="stack">
+        <div><h3 class="sec-title">What are you uploading?</h3><p class="small muted">Pick the option that matches the files you have.</p></div>
+        <fieldset class="opts" ${busy ? 'disabled' : ''}><legend class="sr-only">What are you uploading?</legend>
+          ${MODES.map((m) => { const on = mode === m.value; return `<label class="optc ${on ? 'on' : ''}">
+            <input type="radio" name="upload-mode" value="${m.value}" ${on ? 'checked' : ''} data-mode>
+            <span class="tick" aria-hidden="true">${on ? icon('check') : ''}</span>
+            <span class="art" aria-hidden="true">${ART[m.value].map(([ic, l], i) => `${i ? '<b>+</b>' : ''}<span title="${l}">${icon(ic)}</span>`).join('')}</span>
+            <h3>${m.title}</h3><p>${m.description}</p><span class="needs">${NEEDS[m.value]}</span></label>`; }).join('')}
         </fieldset>
-        <div class="stack" style="gap:10px">
-          ${needsRoster ? slot('roster', 'Candidate roster', "The department's sheet or Google Form export · .xlsx, .xls or .csv", 'sheet', '.xlsx,.xls,.csv,.txt') : ''}
-          ${needsZip ? slot('zip', 'Resumes ZIP', mode === 'resumes' ? 'PDF or Word resumes, loose or one folder per candidate · .zip' : 'Resumes named with the candidate’s name, email or phone · .zip', 'zip', '.zip') : ''}
-        </div>
-        <button class="btn btn-primary" type="button" data-act="upload" ${can && !busy ? '' : 'disabled'} style="width:100%">${busy ? `${icon('loader', 'spin')}Uploading candidates…` : `${icon('upload')}${can ? 'Upload & Start Screening' : missing}`}</button>
-        ${UI.uploadError[p.id] && UI.uploadPhase[p.id] === 'error' ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.uploadError[p.id])}</span></div>` : ''}
-        ${s ? `<div class="note note-success" style="flex-direction:column;gap:8px"><span class="row strong pass">${icon('ok', 'ic-sm')}${plural(s.total, 'candidate')} uploaded</span>
-          <div class="sum-chips"><span class="badge tone-success">${s.complete} ready to screen</span>${s.replaced ? `<span class="badge tone-accent">${s.replaced} existing replaced (will need re-screening)</span>` : ''}${s.incomplete ? `<span class="badge tone-warning">${s.incomplete} incomplete documents</span>` : ''}${s.missing ? `<span class="badge tone-danger">${s.missing} ${s.mode === 'resumes' ? 'without a readable resume' : 'missing documents'}</span>` : ''}${s.resumesMatched != null ? `<span class="badge tone-accent">${plural(s.resumesMatched, 'resume')} matched to the roster</span>` : ''}</div>
-          ${s.unmatchedFiles.length ? `<div class="small review"><p class="strong review">${plural(s.unmatchedFiles.length, 'resume file')} matched no roster row (rename them with the candidate’s name, email or phone and upload again):</p><p>${esc(s.unmatchedFiles.join(', '))}</p></div>` : ''}</div>` : ''}
       </section>
-      ${p.candidates.length ? `<div class="note note-info" style="align-items:center;justify-content:space-between;flex-wrap:wrap">${icon('info')}<span style="flex:1;min-width:200px">${plural(p.candidates.length, 'candidate')} already uploaded for this profile. Re-uploading the same roster replaces them.</span><button class="btn-link" type="button" data-act="step" data-n="3">Skip to results ${icon('arrow', 'ic-sm')}</button></div>` : ''}
+      <section class="stack">
+        <h3 class="sec-title">Add ${needsRoster && needsZip ? 'the two files' : 'the file'}</h3>
+        <div class="drops">
+          ${needsRoster ? drop('roster', 'Candidate roster', "The department's sheet or Google Form export · .xlsx, .xls or .csv", 'sheet', '.xlsx,.xls,.csv,.txt') : ''}
+          ${needsZip ? drop('zip', 'Resumes ZIP', mode === 'resumes' ? 'PDF or Word resumes, loose or one folder per candidate · .zip' : 'Resumes named with the candidate’s name, email or phone · .zip', 'zip', '.zip') : ''}
+        </div>
+        <div class="card confirm-bar">
+          <span class="small muted">${p.candidates.length ? `${plural(p.candidates.length, 'candidate')} already uploaded. Re-uploading the same roster replaces them.` : 'Screening starts as soon as the upload finishes.'}</span>
+          <span class="row">${p.candidates.length ? `<button class="btn btn-ghost" type="button" data-act="step" data-n="3">Skip to results</button>` : ''}
+          <button class="btn btn-primary" type="button" data-act="upload" ${can && !busy ? '' : 'disabled'}>${busy ? `${icon('loader', 'spin')}Uploading candidates…` : `${icon('upload')}${can ? 'Upload & Start Screening' : missing}`}</button></span>
+        </div>
+        ${UI.uploadError[p.id] && UI.uploadPhase[p.id] === 'error' ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.uploadError[p.id])}</span></div>` : ''}
+        ${s ? `<div class="note note-success" style="flex-direction:column;gap:8px"><span class="row strong pass">${icon('ok', 'ic-sm')}Last upload: ${plural(s.total, 'candidate')}</span>
+          <div class="sum-chips"><span class="badge tone-success">${s.complete} ready to screen</span>${s.replaced ? `<span class="badge tone-neutral">${s.replaced} existing replaced (will need re-screening)</span>` : ''}${s.incomplete ? `<span class="badge tone-warning">${s.incomplete} incomplete documents</span>` : ''}${s.missing ? `<span class="badge tone-danger">${s.missing} ${s.mode === 'resumes' ? 'without a readable resume' : 'missing documents'}</span>` : ''}${s.resumesMatched != null ? `<span class="badge tone-neutral">${plural(s.resumesMatched, 'resume')} matched to the roster</span>` : ''}</div>
+          ${s.unmatchedFiles.length ? `<div class="small"><p class="strong review">${plural(s.unmatchedFiles.length, 'resume file')} matched no roster row. Rename them with the candidate’s name, email or phone and upload again:</p><p>${esc(s.unmatchedFiles.join(', '))}</p></div>` : ''}</div>` : ''}
+      </section>
     </div>`;
   }
   async function doUpload(p) {
@@ -624,17 +653,16 @@
     startScreening(p, {});
   }
 
-  /* ---------- Step 3: results ---------- */
+  /* ---------- Step 3: results (run card + live board) ---------- */
   function step3HTML(p) {
     return `<div class="stack-lg">
-      <div id="pt-resume">${resumeHTML(p)}</div>
       <div id="pt-banners">${bannersHTML(p)}</div>
-      <div id="pt-loader">${loaderHTML(p)}</div>
-      <div id="pt-summary">${summaryHTML(p)}</div>
+      <div id="pt-run">${runCardHTML(p)}</div>
+      <div id="pt-resume">${resumeHTML(p)}</div>
       <section class="card" id="pt-listcard">${listCardHTML(p)}</section>
     </div>`;
   }
-  const PARTS = { resume: ['pt-resume', resumeHTML], banners: ['pt-banners', bannersHTML], loader: ['pt-loader', loaderHTML], summary: ['pt-summary', summaryHTML], listcard: ['pt-listcard', listCardHTML], list: ['pt-list', listHTML] };
+  const PARTS = { banners: ['pt-banners', bannersHTML], run: ['pt-run', runCardHTML], resume: ['pt-resume', resumeHTML], listcard: ['pt-listcard', listCardHTML], list: ['pt-list', listHTML] };
   function refresh(p, ...names) {
     if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) return;
     const focusId = document.activeElement && document.activeElement.id;
@@ -642,7 +670,6 @@
     if (names.includes('listcard') || names.includes('list')) $$('#page .col-count .nf').forEach((el) => roll(el, Number(el.dataset.to), true));
     if (focusId && document.getElementById(focusId) && document.activeElement !== document.getElementById(focusId)) document.getElementById(focusId).focus();
   }
-
   function fetchStatus(p) {
     const s = { pending: 0, fetching: 0, fetched: 0, failed: 0, no_link: 0, shortlisted_waiting: 0 };
     p.candidates.forEach((c) => { if (c.resume_fetch_status) s[c.resume_fetch_status]++; if (c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')) s.shortlisted_waiting++; });
@@ -650,75 +677,73 @@
   }
   function resumeHTML(p) {
     const s = fetchStatus(p);
-    const total = s.pending + s.fetching + s.fetched + s.failed + s.no_link;
-    if (!total) return '';
+    if (!(s.pending + s.fetching + s.fetched + s.failed + s.no_link)) return '';
     const running = s.fetching > 0;
-    return `<section class="card card-pad stack">
-      <h2 class="card-title">${icon('filedown')}Resumes</h2>
-      <p class="small muted">Candidates are first screened from their roster row. Fetching downloads the resume only for eligible / needs-review candidates, then re-screens them with it. A candidate whose resume cannot be retrieved is moved to manual review.</p>
-      <div class="sum-chips"><span class="badge tone-success">${s.fetched} fetched</span>${s.fetching ? `<span class="badge tone-warning">${s.fetching} fetching…</span>` : ''}<span class="badge tone-neutral">${s.pending} not fetched yet</span>${s.failed ? `<span class="badge tone-danger">${s.failed} failed</span>` : ''}${s.no_link ? `<span class="badge tone-warning">${s.no_link} without a link</span>` : ''}</div>
+    return `<section class="card strip">
+      <span class="strip-ic">${icon('filedown')}</span>
+      <div style="flex:1;min-width:240px"><p class="strong">Resumes</p><p class="small muted">Candidates are first screened from their roster row. Fetching downloads the resume only for eligible / needs-review candidates, then re-screens them with it. A resume that can't be retrieved moves the candidate to manual review.</p></div>
+      <div class="sum-chips"><span class="badge tone-success">${s.fetched} fetched</span>${s.fetching ? `<span class="badge tone-info">${icon('loader', 'spin')}${s.fetching} fetching…</span>` : ''}<span class="badge tone-neutral">${s.pending} not fetched yet</span>${s.failed ? `<span class="badge tone-danger">${s.failed} failed</span>` : ''}${s.no_link ? `<span class="badge tone-warning">${s.no_link} without a link</span>` : ''}</div>
       <div class="row">
         <button class="btn btn-primary" type="button" data-act="fetch-resumes" ${running || s.shortlisted_waiting === 0 ? 'disabled' : ''}>${running ? `${icon('loader', 'spin')}Fetching resumes…` : `${icon('filedown')}Fetch resumes for ${s.shortlisted_waiting} shortlisted`}</button>
         ${s.failed ? `<button class="btn btn-secondary" type="button" data-act="retry-failed" ${running ? 'disabled' : ''}>Retry failed</button>` : ''}
       </div>
-      ${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
+      ${UI.fetchError[p.id] ? `<div class="note note-danger" style="flex-basis:100%">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
     </section>`;
   }
   function bannersHTML(p) {
-    const phase = UI.uploadPhase[p.id] || 'idle';
     const outdated = p.candidates.filter((c) => c.results_outdated).length;
-    let h = '';
-    if (phase === 'uploading') h += `<div class="note note-accent" style="padding:18px 20px;align-items:center">${icon('loader', 'spin')}<div><p class="strong">Uploading candidates & matching documents…</p><p class="small muted">Screening will start automatically as soon as the upload finishes. You can stay on this screen.</p></div></div>`;
-    if (phase === 'error') h += `<div class="note note-danger" style="padding:18px 20px;align-items:center;flex-wrap:wrap">${icon('warn')}<div style="flex:1;min-width:200px"><p class="strong fail">Upload failed</p><p class="small">${esc(UI.uploadError[p.id])}</p></div><button class="btn btn-secondary" type="button" data-act="back-to-upload">Back to upload</button></div>`;
-    if (outdated > 0 && !runActive(p) && phase !== 'uploading') h += `<div class="note note-warning" style="align-items:center;flex-wrap:wrap">${icon('warn')}<p style="flex:1;min-width:240px"><span class="strong">${outdated} result${outdated === 1 ? ' was' : 's were'}</span> produced before the criteria were last edited. ${outdated === 1 ? 'It doesn’t' : 'They don’t'} reflect the current criteria until re-screened.</p><button class="btn btn-secondary" type="button" data-act="open-rescreen">${icon('rotate')}Review &amp; re-screen</button></div>`;
-    return h ? `<div class="stack">${h}</div>` : '';
+    if (!(outdated > 0 && !runActive(p) && UI.uploadPhase[p.id] !== 'uploading')) return '';
+    return `<div class="note note-warning" style="align-items:center;flex-wrap:wrap">${icon('warn')}<p style="flex:1;min-width:240px"><span class="strong">${outdated} result${outdated === 1 ? ' was' : 's were'}</span> produced before the criteria were last edited. ${outdated === 1 ? 'It doesn’t' : 'They don’t'} reflect the current criteria until re-screened.</p><button class="btn btn-secondary" type="button" data-act="open-rescreen">${icon('rotate')}Review &amp; re-screen</button></div>`;
   }
-  // Multi Step Loader, inline in the page (not the full-screen overlay). The steps are run milestones
-  // the API really reports (processed/total). The JD is parsed at upload and resumes are fetched with
-  // their own button, so neither is a screening stage.
-  function loaderHTML(p) {
+  // The run card: Multi Step Loader inline in the page. Its steps are run milestones the API really
+  // reports (processed / total). The JD is parsed at upload and resumes have their own button.
+  function runCardHTML(p) {
     const run = runOf(p);
-    if (!isActive(run) || !run.total_candidates) return '';
-    const pct = Math.round((run.processed_count / run.total_candidates) * 100);
-    const stopping = run.status === 'stopping';
-    const steps = [
-      ['done', 'Screening started', run.started_at],
-      ['active', stopping ? 'Stopping' : 'Screening candidates', stopping ? 'Finishing candidates already in progress' : `${run.processed_count} of ${run.total_candidates} done${run.failed_count ? ` · ${run.failed_count} failed` : ''}`],
-      ['', 'Ranked results ready', stopping ? 'The rest keep their previous result' : 'Best first, by suitability score'],
-    ];
-    return `<section class="card loader" aria-live="polite">
-      <ol class="loader-steps">${steps.map(([st, l, sub]) => `<li class="lstep ${st}"><span class="dot">${st === 'done' ? icon('check') : st === 'active' ? icon(stopping ? 'square' : 'loader', stopping ? '' : 'spin') : ''}</span><span>${l}<small class="num">${esc(sub)}</small></span></li>`).join('')}</ol>
-      <div class="loader-body">
-        <div class="row-between" style="align-items:flex-start">
-          <div style="min-width:0;flex:1"><div class="row" style="margin-bottom:6px">${badge(run.status)}</div><p class="loader-title">${stopping ? 'Stopping. Finishing candidates already in progress…' : 'Screening candidates against the JD criteria…'} <span class="num">${run.processed_count}/${run.total_candidates}</span> done${run.failed_count ? ` · ${run.failed_count} failed` : ''}</p>
-          <p class="small muted" style="margin-top:2px">Each candidate gets the age-limit check first (rule-based, no AI), then one Gemini check of the other criteria. Eligible and needs-review candidates also get certificates, government experience and competencies scored. Results appear below as they finish.</p></div>
-          <span class="loader-pct num">${pct}%</span>
-        </div>
-        <div class="bar"><span style="width:${pct}%"></span></div>
-        <div class="row"><button class="btn btn-danger" type="button" data-act="stop" ${stopping ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${stopping ? 'Stopping…' : 'Stop'}</button></div>
-      </div>
-    </section>`;
-  }
-  function summaryHTML(p) {
+    const phase = UI.uploadPhase[p.id] || 'idle';
     const c = countBy(p.candidates);
-    const run = runOf(p);
-    const busy = runActive(p) || UI.uploadPhase[p.id] === 'uploading';
     const unscreened = c.not_evaluated || 0;
-    return `<section class="card card-pad stack">
-      <div class="row-between">
-        <div class="row" style="gap:16px">${['eligible', 'needs_review', 'not_eligible', 'not_evaluated'].map((s) => `<span class="row" style="gap:6px">${badge(s)}<b class="fg num">${c[s] || 0}</b></span>`).join('')}</div>
-        <div class="row">
-          <button class="btn btn-secondary" type="button" data-act="step" data-n="2">${icon('upload')}Upload more</button>
-          <button class="btn btn-secondary" type="button" data-act="add-candidate" title="Manually add one candidate (walk-in / late application)">${icon('plus')}Add candidate</button>
-          ${unscreened ? `<button class="btn btn-primary" type="button" data-act="screen-unscreened" id="screen-btn" ${busy ? 'disabled' : ''} title="Screen only candidates without a result yet. Candidates who already have one are left untouched.">${icon('play')}Screen unscreened (${unscreened})</button>` : ''}
-          <button class="btn btn-secondary" type="button" data-act="open-rescreen" ${busy || !p.candidates.length ? 'disabled' : ''} title="Re-evaluate every candidate, including those that already have a result (e.g. after editing criteria)">${icon('rotate')}Re-screen all</button>
-          <button class="btn btn-danger" type="button" data-act="delete-all" ${busy || !p.candidates.length ? 'disabled' : ''} title="Remove every candidate but keep the JD and criteria">${icon('trash')}Delete all candidates</button>
+    const resumable = run && run.remaining_candidates ? run : p.runs.find((r) => r.remaining_candidates);
+    const active = isActive(run);
+    const busy = active || phase === 'uploading';
+    let state = 'idle';
+    if (phase === 'uploading') state = 'uploading';
+    else if (phase === 'error') state = 'error';
+    else if (active) state = run.status;
+    else if (resumable) state = 'stopped';
+    else if (run && run.total_candidates && run.status === 'completed') state = 'completed';
+    const shown = state === 'stopped' ? resumable : run;
+    const pct = shown && shown.total_candidates ? Math.round((100 * shown.processed_count) / shown.total_candidates) : 0;
+    const st = { idle: ['', '', ''], uploading: ['', '', ''], error: ['', '', ''], running: ['done', 'active', ''], stopping: ['done', 'active', ''], stopped: ['done', 'halt', ''], completed: ['done', 'done', 'done'] }[state];
+    const steps = [
+      ['Screening started', shown && state !== 'idle' && state !== 'uploading' && state !== 'error' ? shown.started_at : 'When you press Screen'],
+      [state === 'stopping' ? 'Stopping' : 'Screening candidates', shown && ['running', 'stopping', 'stopped', 'completed'].includes(state) ? `${shown.processed_count} of ${shown.total_candidates} done${shown.failed_count ? ` · ${shown.failed_count} failed` : ''}` : 'Age limit, then the criteria'],
+      ['Ranked results ready', state === 'stopped' ? 'The rest keep their previous result' : 'Best first, by suitability score'],
+    ];
+    const dot = (s) => (s === 'done' ? icon('check') : s === 'active' ? (state === 'stopping' ? icon('square') : icon('loader', 'spin')) : s === 'halt' ? icon('square') : '');
+    let body = '';
+    if (state === 'uploading') body = `<div><div class="row" style="margin-bottom:6px"><span class="badge tone-info">${icon('loader', 'spin')}Uploading</span></div><p class="loader-title">Uploading candidates & matching documents…</p><p class="small muted" style="margin-top:2px">Screening will start automatically as soon as the upload finishes. You can stay on this screen.</p></div>`;
+    else if (state === 'error') body = `<div><p class="loader-title fail">Upload failed</p><p class="small" style="margin-top:2px">${esc(UI.uploadError[p.id])}</p></div><div class="row"><button class="btn btn-secondary" type="button" data-act="back-to-upload">${icon('back')}Back to upload</button></div>`;
+    else if (state === 'running' || state === 'stopping') body = `<div class="row-between" style="align-items:flex-start"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:6px">${badge(run.status)}</div><p class="loader-title">${state === 'stopping' ? 'Stopping. Finishing candidates already in progress…' : 'Screening candidates against the JD criteria…'}</p><p class="small muted" style="margin-top:2px">Each candidate gets the age-limit check first (rule-based, no AI), then one Gemini check of the other criteria. Eligible and needs-review candidates also get certificates, government experience and competencies scored.</p></div><span class="loader-pct num">${pct}%</span></div>
+      <div class="bar"><span style="width:${pct}%"></span></div>
+      <div class="row-between"><span class="small muted num"><b class="fg">${run.processed_count}</b> of ${run.total_candidates} done · <b class="fg">${run.total_candidates - run.processed_count}</b> waiting</span><button class="btn btn-danger" type="button" data-act="stop" ${state === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${state === 'stopping' ? 'Stopping…' : 'Stop'}</button></div>`;
+    else if (state === 'stopped') body = `<div class="row-between" style="align-items:flex-start"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:6px">${badge('stopped')}</div><p class="loader-title">Screening stopped. ${resumable.processed_count}/${resumable.total_candidates} candidates processed.</p><p class="small muted" style="margin-top:2px">The rest keep their previous result. Continue screens only the ${resumable.remaining_candidates} it never reached.</p></div><span class="loader-pct num">${pct}%</span></div>
+      <div class="bar"><span style="width:${pct}%"></span></div>
+      <div class="row"><button class="btn btn-primary" type="button" data-act="continue" data-run="${resumable.id}">${icon('play')}Continue (${resumable.remaining_candidates} remaining)</button>${unscreened ? `<button class="btn btn-secondary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button>` : ''}</div>`;
+    else if (state === 'completed') body = `<div><div class="row" style="margin-bottom:6px">${badge('completed')}</div><p class="loader-title">Screening finished. ${run.processed_count}/${run.total_candidates} candidates processed${run.failed_count ? ` · ${run.failed_count} failed` : ''}.</p><p class="small muted" style="margin-top:2px">Select any card below to see why a candidate got their result.</p></div>${unscreened ? `<div class="row"><button class="btn btn-primary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button></div>` : ''}`;
+    else if (unscreened) body = `<div><p class="loader-title">${plural(unscreened, 'candidate is', 'candidates are')} ready to screen</p><p class="small muted" style="margin-top:2px">Screen only candidates without a result yet. Candidates who already have one are left untouched. Results appear in the columns below as they finish.</p></div><div class="row"><button class="btn btn-primary" type="button" data-act="screen-unscreened" id="screen-btn">${icon('play')}Screen unscreened (${unscreened})</button></div>`;
+    else body = `<div><p class="loader-title">${p.candidates.length ? `All ${plural(p.candidates.length, 'candidate')} have a result` : 'No candidates yet'}</p><p class="small muted" style="margin-top:2px">${p.candidates.length ? 'Use Re-screen all to re-evaluate everyone against the current criteria, for example after editing them.' : 'Upload the candidate roster to start.'}</p></div>${p.candidates.length ? '' : `<div class="row"><button class="btn btn-primary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`}`;
+    return `<section class="card loader" aria-live="polite">
+      <ol class="loader-steps">${steps.map(([l, sub], i) => `<li class="lstep ${st[i]}"><span class="dot">${dot(st[i])}</span><span>${l}<small class="num">${esc(sub)}</small></span></li>`).join('')}</ol>
+      <div class="loader-body">
+        ${body}
+        ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
+        <div class="run-foot">
+          <button class="btn btn-ghost btn-sm" type="button" data-act="step" data-n="2" ${busy ? 'disabled' : ''}>${icon('upload', 'ic-sm')}Upload more</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="add-candidate" title="Manually add one candidate (walk-in / late application)">${icon('userplus', 'ic-sm')}Add candidate</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="open-rescreen" ${busy || !p.candidates.length ? 'disabled' : ''} title="Re-evaluate every candidate, including those that already have a result">${icon('rotate', 'ic-sm')}Re-screen all</button>
+          <button class="btn btn-ghost btn-sm" style="color:var(--danger-text);margin-left:auto" type="button" data-act="delete-all" ${busy || !p.candidates.length ? 'disabled' : ''} title="Remove every candidate but keep the JD and criteria">${icon('trash', 'ic-sm')}Delete all candidates</button>
         </div>
       </div>
-      ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
-      ${run && run.total_candidates === 0 ? '<p class="small muted">Everyone already has a result. Use Re-screen all to re-evaluate all candidates against the current criteria.</p>' : ''}
-      ${run && run.total_candidates > 0 && !isActive(run) ? `<div class="row-between small"><span class="fg">Screening ${run.status === 'stopped' ? 'stopped' : 'finished'}. ${run.processed_count}/${run.total_candidates} candidates processed${run.status === 'stopped' ? ' (the rest keep their previous result)' : ''}${run.failed_count ? ` · ${run.failed_count} failed` : ''}</span>
-        <span class="row">${run.remaining_candidates ? `<button class="btn btn-primary" type="button" data-act="continue" data-run="${run.id}">${icon('play')}Continue (${run.remaining_candidates} remaining)</button>` : ''}${badge(run.status)}</span></div>` : ''}
     </section>`;
   }
   function listCardHTML(p) {
@@ -786,7 +811,7 @@
   }
   function listHTML(p) {
     if (!p.candidates.length) return `<div class="empty"><div class="empty-ic">${icon('users')}</div><p class="strong">No candidates yet</p><p class="small muted">Go to Step 2 to upload the candidate roster.</p><button class="btn btn-secondary" type="button" data-act="step" data-n="2">${icon('upload')}Upload candidates</button></div>`;
-    if ((UI.view[p.id] || 'table') === 'board') return boardHTML(p);
+    if ((UI.view[p.id] || 'board') === 'board') return boardHTML(p);
     const { ranked, list } = filtered(p);
     if (!list.length) return '<div class="empty"><p class="small fg">No candidates match your search or filter.</p></div>';
     return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${ranked ? '<th>#</th>' : ''}<th>Candidate</th><th>Score</th><th>Skills match</th><th>Email</th><th>Documents</th><th>Certificates in CV</th><th>Status</th><th></th></tr></thead><tbody>
@@ -886,11 +911,11 @@
   function onProgress(p, run, c) {
     if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) { if (UI.route === 'dashboard') renderPage(); return; }
     if (!isActive(run)) { renderPage(); return; }
-    refresh(p, 'loader', 'summary', 'resume');
-    if ((UI.view[p.id] || 'table') === 'board' && c && c.status !== 'not_evaluated') boardInsert(p, c);
-    else if ((UI.view[p.id] || 'table') === 'table') refresh(p, 'list');
+    refresh(p, 'run', 'resume');
+    if ((UI.view[p.id] || 'board') === 'board' && c && c.status !== 'not_evaluated') boardInsert(p, c);
+    else if ((UI.view[p.id] || 'board') === 'table') refresh(p, 'list');
   }
-  function stopRun(p) { const r = runOf(p); if (r && r.status === 'running') { r.status = 'stopping'; refresh(p, 'loader'); } }
+  function stopRun(p) { const r = runOf(p); if (r && r.status === 'running') { r.status = 'stopping'; refresh(p, 'run'); } }
   function continueRun(p, runId) {
     const r = p.runs.find((x) => x.id === runId);
     if (!r || !r.remaining_candidates) return;
@@ -916,7 +941,7 @@
       if (fails) { c.resume_fetch_status = 'failed'; c.resume_fetch_error = 'The link returned 403: the Google Drive file is not shared.'; }
       else { c.resume_fetch_status = 'fetched'; c.documents = [{ id: 'd1', original_filename: `${M.slug(c.name)}_resume.pdf` }]; }
       M.applyEvaluation(c, p);
-      refresh(p, 'resume', 'summary', 'list');
+      refresh(p, 'resume', 'run', 'list');
     }
     const failed = targets.filter((c) => c.resume_fetch_status === 'failed').length;
     toast('Resumes fetched', `${targets.length - failed} fetched and re-screened${failed ? `, ${failed} failed (moved to manual review)` : ''}.`, failed ? 'warning' : 'success');
@@ -1040,66 +1065,93 @@
       ${marks.map((m) => `<tr style="${m.weight === 0 ? 'opacity:.6' : ''}"><td class="strong">${esc(m.skill)}</td><td>${esc(m.candidate_skill || '—')}${m.reason ? `<p class="cell-sub">${esc(m.reason)}</p>` : ''}</td><td class="${paper ? '' : LV[m.level][1]} strong" style="white-space:nowrap">${paper ? LV[m.level][0].replace(' skill', '') : LV[m.level][0]}</td><td class="muted">${m.source ? SRC[m.source] : '—'}</td><td style="text-align:right" class="muted num">${m.weight === 0 ? 'not scored' : `${m.mark} × ${m.weight}`}</td><td style="text-align:right" class="strong num">${m.weight === 0 ? '—' : m.points}</td></tr>`).join('')}
       <tr><td colspan="5" style="text-align:right" class="strong">Skills score</td><td style="text-align:right;white-space:nowrap" class="strong num">${score}</td></tr></tbody></table></div>`;
   }
+  const RING_C = 2 * Math.PI * 44;
   function candidateHTML() {
     const p = curP(), c = findCand(p, UI.cid);
     if (!c) return '<p class="fail strong">Candidate not found.</p>';
     const screened = c.status !== 'not_evaluated';
     const ev = c.evaluations;
     const pass = ev.filter((e) => e.result === 'pass').length, fail = ev.filter((e) => e.result === 'fail').length, rev = ev.filter((e) => e.result === 'needs_review').length;
-    const o = UI.override;
     const secs = screened ? M.sections(c, p) : [];
     const scoredW = secs.filter((s) => s.value != null).reduce((a, s) => a + s.weight, 0), totalW = secs.reduce((a, s) => a + s.weight, 0);
     const det = (ic, l, v) => (v ? `<div><dt>${icon(ic, 'ic-xs')}${l}</dt><dd>${v}</dd></div>` : '');
-    return `<div class="stack-lg maxw">
-      <div class="stack" style="gap:10px">
-        <button class="back" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">${icon('back', 'ic-sm')}Back to job profile</button>
-        <div class="row-between" style="align-items:flex-start">
-          <div><h2 style="font:600 28px/1.15 var(--font-display)">${esc(c.name || 'Unnamed candidate')}</h2><p class="small" style="margin-top:4px"><span class="strong">ID: ${esc(c.external_id)}</span>${c.email ? ` · ${esc(c.email)}` : ''}</p></div>
-          <div class="stack" style="gap:6px;align-items:flex-end">${badge(c.status)}${c.gov_tag ? tag('gov_tag') : ''}${c.review_tag ? tag(c.review_tag, c.review_note) : ''}${c.status_overridden ? `<span class="chip chip-edited">Overridden · ${esc(c.overridden_at)}</span>` : ''}</div>
-        </div>
-      </div>
-      <div class="row">
-        ${screened ? `<button class="btn btn-secondary" type="button" data-act="open-report" data-kind="hr">${icon('printer')}HR report</button><button class="btn btn-secondary" type="button" data-act="open-report" data-kind="brief">${icon('printer')}Committee brief</button>` : ''}
-        <button class="btn btn-primary" type="button" data-act="screen-one" id="screen-one">${icon('play')}Screen this candidate</button>
-        <button class="btn btn-secondary ${o.open ? 'is-on' : ''}" type="button" data-act="override-toggle" aria-expanded="${o.open}">${icon('shield')}Override status</button>
-      </div>
-      ${UI.screenError ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screenError)}</span></div>` : ''}
-      ${o.open ? `<form class="card card-pad override" data-form="override">
-        <p class="strong">Set new status</p>
-        <div class="row">${['eligible', 'not_eligible', 'needs_review'].map((s) => `<button type="button" class="opt o-${s}" data-act="override-pick" data-s="${s}" aria-pressed="${o.status === s}">${icon(TONE_ICON[toneOf(s)], 'ic-sm')}${M.label(s)}</button>`).join('')}</div>
-        <textarea class="textarea" id="ov-reason" placeholder="Reason for override (recommended; kept in the audit trail)…" aria-label="Reason for override">${esc(o.reason)}</textarea>
-        <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button" data-act="override-toggle">Cancel</button><button class="btn btn-primary" type="submit">Confirm override</button></div>
-      </form>` : ''}
-      <section class="card card-pad stack">
-        <h2 class="card-title">${icon('user')}Candidate details</h2>
-        <dl class="dl">${det('mail', 'Email', esc(c.email))}${det('phone', 'Phone', esc(c.phone))}${det('calendar', 'Date of birth', M.fmtDate(c.dob))}${det('user', 'Gender', esc(c.gender))}${det('tag', 'Category', `${esc(c.normalized_category)}${c.raw_category !== c.normalized_category ? ` <span class="muted" style="font-weight:400">(${esc(c.raw_category)})</span>` : ''}`)}
-          <div><dt>Documents</dt><dd>${badge(c.ingestion_status)}</dd></div>${c.status_overridden && c.computed_status ? `<div><dt>AI decision</dt><dd>${badge(c.computed_status)}</dd></div>` : ''}</dl>
-      </section>
-      ${c.resume_consistency ? `<section class="card card-pad stack"><div class="row-between"><h2 class="card-title">Resume vs roster check</h2>${c.resume_consistency.overall === 'inconsistent' ? '<span class="badge tone-danger">' + icon('no') + 'Mismatch found</span>' : c.resume_consistency.overall === 'consistent' ? '<span class="badge tone-success">' + icon('ok') + 'Consistent</span>' : '<span class="badge tone-neutral">Could not verify</span>'}</div>
-        <ul class="list-rows">${c.resume_consistency.checks.map((k) => `<li><div class="row-between"><p class="small strong">${esc(k.item)}</p><span class="xs strong ${k.verdict === 'inconsistent' ? 'fail' : k.verdict === 'consistent' ? 'pass' : 'muted'}">${k.verdict}</span></div><p class="xs muted" style="margin-top:4px">Roster: ${esc(k.roster || '—')} · Resume: ${esc(k.resume || '—')}</p>${k.note ? `<p class="xs muted">${esc(k.note)}</p>` : ''}</li>`).join('')}</ul></section>` : ''}
-      ${c.gov_experience ? `<section class="card card-pad stack"><div class="row-between"><h2 class="card-title">${icon('landmark')}Government relevant experience</h2>${c.gov_tag ? tag('gov_tag') : '<span class="chip">Not tagged</span>'}</div>
-        <p class="xs muted">A job counts only when the employer is government / GovTech <em>and</em> the role is relevant to this post.</p>
-        ${c.gov_experience.jobs.length ? `<ul class="list-rows">${c.gov_experience.jobs.map((j) => { const counts = j.is_government && j.role_relevant; return `<li><div class="row-between" style="align-items:flex-start"><p class="small strong">${esc(j.designation ? `${j.designation}, ` : '')}${esc(j.organisation)}${j.period ? ` <span class="muted" style="font-weight:400">· ${esc(j.period)}</span>` : ''}</p><span class="xs strong ${counts ? 'pass' : 'muted'}">${counts ? 'Counts' : j.is_government ? 'Government, role not relevant' : 'Not government'}</span></div>${j.reason ? `<p class="xs muted" style="margin-top:4px">${esc(j.reason)}</p>` : ''}</li>`; }).join('')}</ul>` : '<p class="small muted">No jobs found in the sheet or resume.</p>'}</section>` : ''}
-      <section class="card card-pad stack"><h2 class="card-title">${icon('award')}Certificates mentioned in CV</h2>
-        ${c.cv_certifications == null ? `<p class="small muted">${screened ? 'No readable CV/resume was found for this candidate, so no certificates could be extracted.' : 'Certificates are extracted from the CV when the candidate is screened.'}</p>` : !c.cv_certifications.length ? '<p class="small muted">The CV does not mention any certificates.</p>' : `<ul class="list-rows">${c.cv_certifications.map((x) => `<li><p class="small strong">${esc(x.name)}</p>${x.issuer || x.year ? `<p class="xs muted">${esc([x.issuer, x.year].filter(Boolean).join(' · '))}</p>` : ''}</li>`).join('')}</ul>`}</section>
-      ${screened && secs.length ? `<section class="card card-pad stack"><div class="row-between"><h2 class="card-title">${icon('target')}Competency profile</h2><span class="small strong">Score <span style="font:600 26px/1 var(--font-display)" class="num">${c.suitability_score ?? '—'}</span><span class="muted"> / 100</span></span></div>
-        ${c.competency_scores == null ? '<p class="small muted">Competencies are scored for eligible and needs-review candidates. Re-screen this candidate to score them.</p>' : ''}
-        <div class="radar-wrap">${secs.length >= 3 ? radarSVG(secs) : '<div></div>'}
-          <ul class="stack" style="list-style:none;padding:0;min-width:0">${secs.map((s) => { const earned = s.value != null ? (s.value * s.weight) / 100 : null; return `<li class="stack" style="gap:4px"><div class="row-between small"><span class="strong">${esc(s.label)}</span><span class="muted num">${earned != null ? `${Number(earned.toFixed(1))} / ${s.weight}` : `not scored / ${s.weight}`}</span></div><div class="sbar"><span style="width:${s.value || 0}%"></span></div>${s.detail ? `<p class="xs fg">${esc(s.detail)}</p>` : ''}${s.evidence ? `<p class="xs muted"><em>“${esc(s.evidence)}”</em>${s.source ? ` · ${esc(s.source)}` : ''}</p>` : ''}</li>`; }).join('')}</ul></div>
-        ${scoredW < totalW && scoredW > 0 ? '<p class="xs muted">Fields marked “not scored” are left out and the score is scaled to 100 over the rest.</p>' : ''}</section>` : ''}
-      ${ev.length ? `<div class="tri"><div class="tone-success">${icon('ok')}<div><b class="num">${pass}</b><span class="small fg">Passed</span></div></div><div class="tone-danger">${icon('no')}<div><b class="num">${fail}</b><span class="small fg">Failed</span></div></div><div class="tone-warning">${icon('help')}<div><b class="num">${rev}</b><span class="small fg">Needs review</span></div></div></div>` : ''}
-      <section class="card card-pad stack"><h2 class="card-title">${icon('book')}Criterion evaluations</h2>
-        ${!ev.length ? `<div class="empty"><div class="empty-ic">${icon('book')}</div><p class="strong">Not screened yet</p><p class="small muted">Run screening from the job profile page to evaluate this candidate.</p></div>` : ev.map((e) => `<article class="eval r-${e.result}">
+    const tab = UI.ctab || 'overview';
+    const TABS = [['overview', 'Overview'], ['criteria', `Criteria (${ev.length})`], ['experience', 'Experience'], ['documents', 'Documents']];
+    const score = c.suitability_score;
+    let panel = '';
+    if (tab === 'overview') {
+      panel = `<div class="stack-lg">
+        ${ev.length ? `<div class="tri"><div class="tone-success">${icon('ok')}<div><b class="num">${pass}</b><span class="small fg">Passed</span></div></div><div class="tone-danger">${icon('no')}<div><b class="num">${fail}</b><span class="small fg">Failed</span></div></div><div class="tone-warning">${icon('help')}<div><b class="num">${rev}</b><span class="small fg">Needs review</span></div></div></div>` : ''}
+        <section class="card card-pad stack"><h3 class="card-title">${icon('user')}Candidate details</h3>
+          <dl class="dl">${det('mail', 'Email', esc(c.email))}${det('phone', 'Phone', esc(c.phone))}${det('calendar', 'Date of birth', M.fmtDate(c.dob))}${det('user', 'Gender', esc(c.gender))}${det('tag', 'Category', `${esc(c.normalized_category)}${c.raw_category !== c.normalized_category ? ` <span class="muted" style="font-weight:400">(${esc(c.raw_category)})</span>` : ''}`)}
+            <div><dt>Documents</dt><dd>${badge(c.ingestion_status)}</dd></div>${c.status_overridden && c.computed_status ? `<div><dt>AI decision</dt><dd>${badge(c.computed_status)}</dd></div>` : ''}</dl>
+          ${c.status_overridden && c.override_reason ? `<p class="small muted">Override reason: ${esc(c.override_reason)}</p>` : ''}</section>
+        ${screened && secs.length ? `<section class="card card-pad stack"><div class="row-between"><h3 class="card-title">${icon('target')}Competency profile</h3><span class="small muted">How the suitability score adds up</span></div>
+          ${c.competency_scores == null ? '<p class="small muted">Competencies are scored for eligible and needs-review candidates. Re-screen this candidate to score them.</p>' : ''}
+          <div class="radar-wrap">${secs.length >= 3 ? radarSVG(secs) : '<div></div>'}
+            <ul class="stack" style="list-style:none;padding:0;min-width:0">${secs.map((s) => { const earned = s.value != null ? (s.value * s.weight) / 100 : null; return `<li class="stack" style="gap:4px"><div class="row-between small"><span class="strong">${esc(s.label)}</span><span class="muted num">${earned != null ? `${Number(earned.toFixed(1))} / ${s.weight}` : `not scored / ${s.weight}`}</span></div><div class="sbar"><span style="width:${s.value || 0}%"></span></div>${s.detail ? `<p class="xs fg">${esc(s.detail)}</p>` : ''}${s.evidence ? `<p class="xs muted"><em>“${esc(s.evidence)}”</em>${s.source ? ` · ${esc(s.source)}` : ''}</p>` : ''}</li>`; }).join('')}</ul></div>
+          ${scoredW < totalW && scoredW > 0 ? '<p class="xs muted">Fields marked “not scored” are left out and the score is scaled to 100 over the rest.</p>' : ''}</section>` : ''}
+      </div>`;
+    } else if (tab === 'criteria') {
+      panel = `<div class="stack">${!ev.length ? `<div class="card empty"><div class="empty-ic">${icon('book')}</div><p class="strong">Not screened yet</p><p class="small muted">Press Screen this candidate above, or run screening from the job profile.</p></div>` : ev.map((e) => `<article class="card eval r-${e.result}">
           <div class="row-between" style="align-items:flex-start"><div class="row" style="align-items:flex-start;flex-wrap:nowrap;min-width:0">${icon(e.result === 'pass' ? 'ok' : e.result === 'fail' ? 'no' : 'help', e.result === 'pass' ? 'pass' : e.result === 'fail' ? 'fail' : 'review')}<div style="min-width:0"><div class="row" style="margin-bottom:4px"><span class="ctype">${e.criterion_type}</span>${e.is_essential ? '<span class="cmust">Must-have</span>' : ''}</div><p class="small strong">${esc(e.criterion_description)}</p></div></div>
             <div class="row">${typeof e.match_percentage === 'number' && e.criterion_type === 'skill' ? `<span class="badge tone-${e.match_percentage >= 70 ? 'success' : e.match_percentage >= 40 ? 'warning' : 'danger'}">Skills &amp; experience match: ${e.match_percentage}%</span>` : ''}${typeof e.match_percentage === 'number' && e.criterion_type !== 'skill' ? `<span class="badge tone-${e.match_percentage >= 100 ? 'success' : 'danger'}">Required experience: ${e.match_percentage}%</span>` : ''}${e.criterion_type !== 'skill' || e.is_essential ? evalBadge(e.result) : ''}</div></div>
           <div class="eval-body">
-            ${e.skill_marks && e.skill_marks.length ? skillTableHTML(e.skill_marks, p.weight_skills) : ''}
             ${e.reasoning ? `<p class="reason" data-gen>${esc(e.reasoning)}</p>` : ''}
+            ${e.skill_marks && e.skill_marks.length ? skillTableHTML(e.skill_marks, p.weight_skills) : ''}
             ${e.citation_document ? `<p class="small">Source: <button class="btn-link" type="button" data-act="open-doc" style="font-weight:500">${esc(e.citation_document)}</button>${e.citation_page ? `, page ${e.citation_page}` : ''}</p>` : ''}
             ${e.criterion_type === 'skill' && typeof e.match_percentage === 'number' && !e.is_essential ? '<p class="xs muted">This score is for information only. It does not affect eligibility.</p>' : ''}
-          </div></article>`).join('')}
+          </div></article>`).join('')}</div>`;
+    } else if (tab === 'experience') {
+      panel = `<div class="stack-lg">
+        <section class="card card-pad stack"><div class="row-between"><h3 class="card-title">${icon('landmark')}Government relevant experience</h3>${c.gov_tag ? tag('gov_tag') : '<span class="chip">Not tagged</span>'}</div>
+          <p class="xs muted">A job counts only when the employer is government / GovTech <em>and</em> the role is relevant to this post.</p>
+          ${c.gov_experience && c.gov_experience.jobs.length ? `<ol class="timeline">${c.gov_experience.jobs.map((j) => { const counts = j.is_government && j.role_relevant; return `<li class="${counts ? 'counts' : ''}"><div class="row-between" style="align-items:flex-start"><p class="small strong">${esc(j.designation ? `${j.designation}, ` : '')}${esc(j.organisation)}</p><span class="xs strong ${counts ? 'pass' : 'muted'}">${counts ? 'Counts' : j.is_government ? 'Government, role not relevant' : 'Not government'}</span></div>${j.period ? `<p class="xs muted">${esc(j.period)}</p>` : ''}${j.reason ? `<p class="xs muted" style="margin-top:2px">${esc(j.reason)}</p>` : ''}</li>`; }).join('')}</ol>` : `<p class="small muted">${screened ? 'No jobs found in the sheet or resume.' : 'Work history is read when the candidate is screened.'}</p>`}</section>
+        ${c.resume_consistency ? `<section class="card card-pad stack"><div class="row-between"><h3 class="card-title">${icon('sheet')}Resume vs roster check</h3>${c.resume_consistency.overall === 'inconsistent' ? `<span class="badge tone-danger">${icon('no')}Mismatch found</span>` : c.resume_consistency.overall === 'consistent' ? `<span class="badge tone-success">${icon('ok')}Consistent</span>` : '<span class="badge tone-neutral">Could not verify</span>'}</div>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th>Roster</th><th>Resume</th><th>Verdict</th></tr></thead><tbody>${c.resume_consistency.checks.map((k) => `<tr><td class="strong">${esc(k.item)}${k.note ? `<p class="cell-sub">${esc(k.note)}</p>` : ''}</td><td>${esc(k.roster || '—')}</td><td>${esc(k.resume || '—')}</td><td class="strong ${k.verdict === 'inconsistent' ? 'fail' : k.verdict === 'consistent' ? 'pass' : 'muted'}">${k.verdict === 'inconsistent' ? 'Mismatch' : k.verdict === 'consistent' ? 'Consistent' : 'Unverified'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      </div>`;
+    } else {
+      panel = `<div class="stack-lg">
+        <section class="card card-pad stack"><h3 class="card-title">${icon('award')}Certificates mentioned in CV</h3>
+          ${c.cv_certifications == null ? `<p class="small muted">${screened ? 'No readable CV/resume was found for this candidate, so no certificates could be extracted.' : 'Certificates are extracted from the CV when the candidate is screened.'}</p>` : !c.cv_certifications.length ? '<p class="small muted">The CV does not mention any certificates.</p>' : `<ul class="list-rows">${c.cv_certifications.map((x) => `<li><p class="small strong">${esc(x.name)}</p>${x.issuer || x.year ? `<p class="xs muted">${esc([x.issuer, x.year].filter(Boolean).join(' · '))}</p>` : ''}</li>`).join('')}</ul>`}</section>
+        <section class="card card-pad stack"><div class="row-between"><h3 class="card-title">${icon('file')}Documents on file</h3>${badge(c.ingestion_status)}</div>
+          ${c.documents.length ? `<ul class="list-rows">${c.documents.map((d) => `<li class="row-between"><span class="small strong">${esc(d.original_filename)}</span><button class="btn-link" type="button" data-act="open-doc">Open ${icon('arrow', 'ic-xs')}</button></li>`).join('')}</ul>` : `<p class="small muted">${c.resume_fetch_status === 'pending' ? 'The resume has not been fetched yet. Fetch it from the job profile.' : 'No documents on file.'}</p>`}</section>
+      </div>`;
+    }
+    return `<div class="stack-lg">
+      <button class="back" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">${icon('back', 'ic-sm')}Back to ${esc(p.title)}</button>
+      <section class="card hero">
+        <div class="stack" style="gap:12px;min-width:0">
+          <div><h2 class="hero-name">${esc(c.name || 'Unnamed candidate')}</h2><p class="small muted num" style="margin-top:4px">ID ${esc(c.external_id)}${c.email ? ` · ${esc(c.email)}` : ''} · ${esc(c.normalized_category)}</p></div>
+          <div class="cell-badges">${badge(M.resultGroup(c))}${c.gov_tag ? tag('gov_tag') : ''}${c.review_tag ? tag(c.review_tag, c.review_note) : ''}${c.status_overridden ? `<span class="chip chip-edited">Overridden · ${esc(c.overridden_at)}</span>` : ''}</div>
+          ${c.review_note ? `<p class="small muted">${esc(c.review_note)}</p>` : ''}
+          <div class="row">
+            <button class="btn btn-primary" type="button" data-act="screen-one" id="screen-one">${icon('play')}Screen this candidate</button>
+            <button class="btn btn-secondary" type="button" data-act="override-open">${icon('shield')}Override status</button>
+            ${screened ? `<button class="btn btn-ghost" type="button" data-act="open-report" data-kind="hr">${icon('printer')}HR report</button><button class="btn btn-ghost" type="button" data-act="open-report" data-kind="brief">${icon('printer')}Committee brief</button>` : ''}
+          </div>
+          ${UI.screenError ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screenError)}</span></div>` : ''}
+        </div>
+        <div class="ring" role="img" aria-label="Suitability score ${score ?? 'not available'} out of 100">
+          <svg viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r="44" style="fill:none;stroke:var(--card);stroke-width:8"/><circle class="ring-val" cx="52" cy="52" r="44" transform="rotate(-90 52 52)" style="fill:none;stroke:var(--foreground);stroke-width:8;stroke-linecap:round;stroke-dasharray:${RING_C};stroke-dashoffset:${RING_C}" data-off="${RING_C * (1 - (score || 0) / 100)}"/></svg>
+          <span><b class="num">${score ?? '—'}</b><small>Suitability</small></span>
+        </div>
       </section>
+      <div class="tabs" role="tablist" aria-label="Candidate sections">
+        <span class="tab-ind" aria-hidden="true"></span>
+        ${TABS.map(([k, l]) => `<button class="tab" role="tab" type="button" data-act="ctab" data-t="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}
+      </div>
+      ${panel}
     </div>`;
+  }
+  function openOverride() {
+    const o = UI.override;
+    o.status = 'eligible'; o.reason = '';
+    openOverlay(`${modalHead('Override status', 'shield')}<form data-form="override"><div class="modal-body">
+      <p class="small muted">Set the new status. The AI decision and your reason stay in the audit trail.</p>
+      <div class="row" role="group" aria-label="New status">${['eligible', 'not_eligible', 'needs_review'].map((s) => `<button type="button" class="opt o-${s}" data-act="override-pick" data-s="${s}" aria-pressed="${o.status === s}">${icon(TONE_ICON[toneOf(s)], 'ic-sm')}${M.label(s)}</button>`).join('')}</div>
+      <textarea class="textarea" id="ov-reason" placeholder="Reason for override (recommended; kept in the audit trail)…" aria-label="Reason for override"></textarea>
+    </div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay">Cancel</button><button class="btn btn-primary" type="submit">Confirm override</button></div></form>`);
   }
 
   /* ======================================================================
@@ -1173,38 +1225,40 @@
     let list = p.candidates.filter((c) => (f.run === 'all' || c.last_screening_run_id === f.run) && (!f.status || M.resultGroup(c) === f.status) && (!f.gov || c.gov_tag));
     list = ranked ? M.rankCandidates(list) : list.slice().sort((a, b) => a.rosterRow - b.rosterRow);
     const runs = p.runs.filter((r) => p.candidates.some((c) => c.last_screening_run_id === r.id));
-    const tiles = [['total', 'Total', 'users', p.candidates.length], ['eligible', 'Eligible', 'ok', groups.eligible || 0], ['eligible_with_exception', 'Eligible with exception', 'badgecheck', groups.eligible_with_exception || 0], ['needs_review', 'Needs review', 'help', groups.needs_review || 0], ['not_eligible', 'Not eligible', 'no', groups.not_eligible || 0], ['not_evaluated', 'Not screened yet', 'clock', groups.not_evaluated || 0]];
-    const tcls = { eligible: 'pass', eligible_with_exception: 'pass', needs_review: 'review', not_eligible: 'fail' };
+    const kpi = (ic, cls, l, n) => `<div class="kpi"><span class="kpi-label">${icon(ic, cls)}${l}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span></div>`;
     return `<div class="stack-lg">
-      <div class="page-head" style="align-items:flex-start">
-        <div class="stack" style="gap:10px"><button class="back" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">${icon('back', 'ic-sm')}Back to job profile</button><h2>Results <span class="muted" style="font-family:var(--font-body);font-weight:400;font-size:22px">— ${esc(p.title)}</span></h2></div>
-        <div class="stack" style="align-items:flex-end;gap:8px"><button class="btn btn-primary" type="button" data-act="export" id="export-btn">${icon('download')}Export to Excel</button>${UI.exportError ? `<p class="note note-danger" style="padding:6px 10px">${icon('warn', 'ic-sm')}${esc(UI.exportError)}</p>` : ''}</div>
+      <div class="stack" style="gap:10px">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="#profiles">Job profiles</a>${icon('chev', 'ic-sm')}<button class="btn-link" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3" style="font-weight:500">${esc(p.title)}</button>${icon('chev', 'ic-sm')}<span>Results</span></nav>
+        <div class="page-head"><div><h2>Results</h2><p>${esc(p.title)} · ${plural(p.candidates.length, 'candidate')}</p></div>
+          <div class="stack" style="align-items:flex-end;gap:8px"><button class="btn btn-primary" type="button" data-act="export" id="export-btn">${icon('download')}Export to Excel</button>${UI.exportError ? `<p class="note note-danger" style="padding:6px 10px">${icon('warn', 'ic-sm')}${esc(UI.exportError)}</p>` : ''}</div></div>
       </div>
-      <div class="tiles">${tiles.map(([k, l, ic, n]) => `<div class="tile"><span class="${tcls[k] || 'muted'}">${icon(ic, 'ic-sm')}</span><b class="num">${n}</b><span>${l}</span></div>`).join('')}</div>
-      <div class="note note-info" style="padding:16px 18px">${icon('info')}<div><h3 style="font-size:15px;margin-bottom:6px">What do these results mean?</h3><ul class="help stack" style="gap:4px;padding-left:16px">
+      <div class="kpis kpis-6">
+        ${kpi('users', '', 'Total', p.candidates.length)}${kpi('ok', 'pass', 'Eligible', groups.eligible || 0)}${kpi('badgecheck', 'pass', 'Eligible with exception', groups.eligible_with_exception || 0)}
+        ${kpi('help', 'review', 'Needs review', groups.needs_review || 0)}${kpi('no', 'fail', 'Not eligible', groups.not_eligible || 0)}${kpi('clock', '', 'Not screened yet', groups.not_evaluated || 0)}
+      </div>
+      <details class="card explain-card"><summary>${icon('info')}What do these results mean?</summary><ul class="help stack" style="gap:6px;padding:0 20px 16px 40px">
         <li><span class="strong pass">Eligible</span>: meets every must-have criterion.</li>
         <li><span class="strong pass">Eligible with exception</span>: misses the experience must-have by no more than the post's tolerance, but has strong skills. HR confirms the exception.</li>
         <li><span class="strong review">Needs manual review</span>: the system could not decide everything (e.g. sheet and resume disagree, resume not retrieved).</li>
         <li><span class="strong fail">Not eligible</span>: fails at least one must-have criterion.</li>
         <li><span class="strong muted">Not screened yet</span>: screening has not been run for this candidate.</li>
-        <li>Ranking: by group in the order above, then by <span class="strong">suitability score</span> (skills match, desirable items and competencies such as projects, leadership and communication). Tags such as government experience never change the order. Use the filter instead.</li></ul></div></div>
-      <div class="row-between">
-        <div class="filters" role="group" aria-label="Status filter">${RFILTERS.map(([v, l, ic]) => `<button class="fbtn" type="button" data-act="rf-status" data-v="${v || ''}" aria-pressed="${f.status === v}">${icon(ic)}${l}</button>`).join('')}</div>
-        <div class="row">
-          <button class="fbtn" type="button" data-act="rf-ranked" aria-pressed="${ranked}" title="Rank best first: eligible, eligible with exception, needs review, not eligible; highest suitability score first within each">${ranked ? 'Ranked by suitability' : 'Rank by suitability'}</button>
-          <button class="fbtn" type="button" data-act="rf-gov" aria-pressed="${f.gov}" title="Show only candidates with government / GovTech experience in a role relevant to this post">${icon('landmark')}Government experience (${gov})</button>
-          ${runs.length ? `<select class="select" id="rf-run" data-rf="run" aria-label="Screening" title="Show only candidates from one particular screening run"><option value="all">All screenings</option>${runs.map((r) => `<option value="${r.id}" ${f.run === r.id ? 'selected' : ''}>Screening of ${r.started_at} (${plural(p.candidates.filter((c) => c.last_screening_run_id === r.id).length, 'candidate')})</option>`).join('')}</select>` : ''}
-        </div>
-      </div>
+        <li>Ranking: by group in the order above, then by <span class="strong">suitability score</span> (skills match, desirable items and competencies such as projects, leadership and communication). Tags such as government experience never change the order. Use the filter instead.</li></ul></details>
       <section class="card" style="overflow:hidden">
+        <div class="row-between" style="padding:12px 16px;border-bottom:1px solid var(--border)">
+          <div class="seg seg-wrap" role="group" aria-label="Status filter">${RFILTERS.map(([v, l, ic]) => `<button type="button" data-act="rf-status" data-v="${v || ''}" aria-pressed="${f.status === v}">${icon(ic, 'ic-sm')}${l}</button>`).join('')}</div>
+          <div class="row">
+            <button class="fbtn" type="button" data-act="rf-ranked" aria-pressed="${ranked}" title="Rank best first: eligible, eligible with exception, needs review, not eligible; highest suitability score first within each">${ranked ? 'Ranked by suitability' : 'Rank by suitability'}</button>
+            <button class="fbtn" type="button" data-act="rf-gov" aria-pressed="${f.gov}" title="Show only candidates with government / GovTech experience in a role relevant to this post">${icon('landmark')}Government experience (${gov})</button>
+            ${runs.length ? `<select class="select" id="rf-run" data-rf="run" aria-label="Screening" title="Show only candidates from one particular screening run"><option value="all">All screenings</option>${runs.map((r) => `<option value="${r.id}" ${f.run === r.id ? 'selected' : ''}>Screening of ${r.started_at} (${plural(p.candidates.filter((c) => c.last_screening_run_id === r.id).length, 'candidate')})</option>`).join('')}</select>` : ''}
+          </div>
+        </div>
         ${!list.length ? `<div class="empty"><div class="empty-ic">${icon('users')}</div><p class="strong">No candidates match this filter</p><p class="small muted">Try a different status or screening filter above.</p></div>` : `
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Candidate</th>${ranked ? '<th>#</th>' : ''}<th>Category</th><th>Suitability</th><th>Skills match</th><th>Certificates in CV</th><th>Status</th><th></th></tr></thead><tbody>
-        ${list.map((c, i) => `<tr><td class="cell-name">${esc(c.name || c.external_id)}</td>${ranked ? `<td class="muted strong num">${i + 1}</td>` : ''}<td>${esc(c.normalized_category || c.raw_category || '—')}</td><td class="strong num">${c.suitability_score ?? '—'}</td><td class="strong num">${c.skill_match_percentage != null ? `${c.skill_match_percentage}%` : '—'}</td><td>${certCell(c)}</td><td>${statusBadges(c).replace('>edited<', '>Overridden<')}</td><td class="r"><button class="btn-link" type="button" data-act="open-candidate" data-cid="${c.id}">Review ${icon('arrow', 'ic-xs')}</button></td></tr>`).join('')}
+        <div class="tbl-wrap"><table class="tbl"><thead><tr>${ranked ? '<th>#</th>' : ''}<th>Candidate</th><th>Category</th><th>Suitability</th><th>Skills match</th><th>Certificates in CV</th><th>Status</th><th></th></tr></thead><tbody>
+        ${list.map((c, i) => `<tr>${ranked ? `<td class="muted strong num">${i + 1}</td>` : ''}<td class="cell-name">${esc(c.name || c.external_id)}</td><td>${esc(c.normalized_category || c.raw_category || '—')}</td><td class="strong num">${c.suitability_score ?? '—'}</td><td class="strong num">${c.skill_match_percentage != null ? `${c.skill_match_percentage}%` : '—'}</td><td>${certCell(c)}</td><td>${statusBadges(c).replace('>edited<', '>Overridden<')}</td><td class="r"><button class="btn-link" type="button" data-act="open-candidate" data-cid="${c.id}">Review ${icon('arrow', 'ic-xs')}</button></td></tr>`).join('')}
         </tbody></table></div>`}
       </section>
     </div>`;
   }
-
   /* ======================================================================
      Preferences
      ====================================================================== */
@@ -1278,7 +1332,7 @@
       }
       case 'confirm-yes': { const fn = confirmFn; confirmFn = null; closeOverlay(); if (fn) fn(); break; }
       case 'close-overlay': closeOverlay(); break;
-      case 'step': UI.step[p.id] = Number(el.dataset.n); if (Number(el.dataset.n) === 2 && UI.uploadPhase[p.id] === 'error') UI.uploadPhase[p.id] = 'idle'; renderPage(); later(() => placeStepInd(false), 0); break;
+      case 'step': { const from = $('.tab[aria-selected="true"]'); UI.step[p.id] = Number(el.dataset.n); if (Number(el.dataset.n) === 2 && UI.uploadPhase[p.id] === 'error') UI.uploadPhase[p.id] = 'idle'; const x = from ? from.offsetLeft : null, w = from ? from.offsetWidth : null; renderPage(); const ind = $('.tab-ind'); if (ind && x != null) { ind.style.transition = 'none'; ind.style.width = `${w}px`; ind.style.transform = `translateX(${x}px)`; void ind.offsetWidth; ind.style.transition = ''; } later(() => placeStepInd(false), 0); window.scrollTo({ top: 0 }); break; }
       case 'back-to-upload': UI.uploadPhase[p.id] = 'idle'; UI.step[p.id] = 2; renderPage(); break;
       /* rules */
       case 'comp-add': rulesDraft(p).comps.push({ name: '', weight: 0 }); UI.rulesSaved[p.id] = false; renderPage(); break;
@@ -1339,8 +1393,9 @@
         await s.done(); renderPage(); toast('Candidate screened', `${c.name}: ${M.label(M.resultGroup(c))}.`);
         break;
       }
-      case 'override-toggle': UI.override.open = !UI.override.open; UI.override.status = 'eligible'; UI.override.reason = ''; renderPage(); break;
-      case 'override-pick': UI.override.status = el.dataset.s; UI.override.reason = ($('#ov-reason') || {}).value || ''; renderPage(); break;
+      case 'override-open': openOverride(); break;
+      case 'override-pick': UI.override.status = el.dataset.s; $$('#overlay .opt').forEach((b) => b.setAttribute('aria-pressed', String(b === el))); break;
+      case 'ctab': { const from = $('.tab[aria-selected="true"]'); const x = from ? from.offsetLeft : null, w = from ? from.offsetWidth : null; UI.ctab = el.dataset.t; renderPage(); const ind = $('.tab-ind'); if (ind && x != null) { ind.style.transition = 'none'; ind.style.width = `${w}px`; ind.style.transform = `translateX(${x}px)`; void ind.offsetWidth; ind.style.transition = ''; } later(() => placeStepInd(false), 0); $(`.tab[data-t="${el.dataset.t}"]`).focus(); break; }
       /* results page */
       case 'rf-status': UI.rf.status = el.dataset.v || undefined; renderPage(); break;
       case 'rf-ranked': UI.rf.ranked = !(UI.rf.ranked == null ? p.rank_by_suitability !== false : UI.rf.ranked); renderPage(); break;
@@ -1385,7 +1440,7 @@
       const c = findCand(p, UI.cid);
       c.status = UI.override.status; c.status_overridden = c.status !== c.computed_status || c.status_overridden; c.overridden_at = now(); c.override_reason = ($('#ov-reason').value || '').trim() || null;
       if (c.status === c.computed_status) c.status_overridden = false;
-      UI.override.open = false; renderPage(); toast('Status overridden', `${c.name} is now ${M.label(c.status)}. Kept in the audit trail.`);
+      closeOverlay(); renderPage(); toast('Status overridden', `${c.name} is now ${M.label(c.status)}. Kept in the audit trail.`);
     }
     if (kind === 'add-cand') {
       const v = (id) => ($(`#ac-${id}`).value || '').trim();
