@@ -68,6 +68,7 @@
     board: '<path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/>',
     table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
     more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
     chevdown: '<path d="m6 9 6 6 6-6"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     bug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/>',
@@ -199,49 +200,68 @@
      Shell
      ====================================================================== */
   const TITLES = {
-    dashboard: ['Dashboard', 'Live overview of all screening activity.'],
+    home: ['Home', 'Live overview of all screening activity.'],
     profiles: ['Job profiles', 'All active job profiles and JD uploads.'],
     profile: ['Job profile', 'Manage criteria, upload candidates, and run screening.'],
     candidate: ['Candidate review', 'Criterion evaluations and HR override.'],
     results: ['Screening results', 'Filtered candidate results and Excel export.'],
     settings: ['Preferences', 'Account and appearance settings.'],
   };
+  const USER = { email: 'anita.rao@dic.gov.in' };
+  // Main stores only an email per HR user, so the display name comes from its first part.
+  const displayName = () => USER.email.split('@')[0].split(/[._-]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  const initials = () => displayName().split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  // Top navigation (Aceternity "Resizable Navbar" style): full width at the top of the page,
+  // shrinks into a floating rounded pill once the page scrolls.
   function shellHTML() {
-    return `<div id="shell" class="${UI.collapsed ? 'collapsed' : ''}">
-      <aside class="sidebar" aria-label="Main navigation">
-        <div class="sb-brand">
-          <div class="logo-tile" aria-hidden="true">DIC</div>
-          <div class="sb-brand-text"><strong>RecruitAI Validator</strong><span>DIC screening</span></div>
-          <button class="btn btn-ghost btn-icon sb-toggle" type="button" data-act="collapse" aria-label="${UI.collapsed ? 'Expand' : 'Collapse'} sidebar" aria-expanded="${!UI.collapsed}" title="${UI.collapsed ? 'Expand' : 'Collapse'} sidebar">${icon('panel')}</button>
+    return `<div id="shell">
+      <header class="nav" id="nav">
+        <div class="nav-inner">
+          <a class="nav-brand" href="#home" aria-label="RecruitAI home"><span class="logo-tile" aria-hidden="true">DIC</span><span>RecruitAI</span></a>
+          <nav class="nav-links" aria-label="Main">
+            <a class="nav-pill" href="#home" data-nav="home">Home</a>
+            <a class="nav-pill" href="#profiles" data-nav="profiles">Job profiles</a>
+          </nav>
+          <div class="nav-right">
+            <button class="btn btn-primary btn-sm nav-upload" type="button" data-act="open-jd">${icon('plus', 'ic-sm')}Upload JD</button>
+            <div class="menu-wrap">
+              <button class="avatar-btn" type="button" data-act="user-toggle" id="user-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu" aria-label="Account menu"><span class="avatar">${initials()}</span>${icon('chevdown', 'ic-sm')}</button>
+              <div class="menu" id="user-menu" role="menu" aria-labelledby="user-btn" hidden></div>
+            </div>
+            <button class="btn btn-ghost btn-icon nav-burger" type="button" data-act="mobile-toggle" id="mobile-btn" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">${icon('menu')}</button>
+          </div>
         </div>
-        <nav class="sb-nav">
-          <span class="sb-section">Main</span>
-          <a class="sb-link" href="#dashboard" data-nav="dashboard" title="Dashboard">${icon('dashboard')}<span class="sb-label">Dashboard</span></a>
-          <a class="sb-link" href="#profiles" data-nav="profiles" title="Job Profiles">${icon('briefcase')}<span class="sb-label">Job Profiles</span></a>
-        </nav>
-        <div class="sb-foot">
-          <div class="sb-user"><div class="avatar" aria-hidden="true">HR</div><div class="sb-user-text"><strong>hr.desk</strong><span>hr.desk@dic.gov.in</span></div></div>
-          <a class="sb-link" href="#settings" data-nav="settings" title="Preferences">${icon('settings')}<span class="sb-label">Preferences</span></a>
-          <button class="sb-link" type="button" data-act="theme" id="theme-btn"></button>
-          <a class="sb-link danger" href="#login" title="Sign out">${icon('logout')}<span class="sb-label">Sign out</span></a>
+        <div class="mobile-menu" id="mobile-menu" hidden>
+          <a class="nav-pill" href="#home" data-nav="home">Home</a>
+          <a class="nav-pill" href="#profiles" data-nav="profiles">Job profiles</a>
+          <button class="btn btn-primary" type="button" data-act="open-jd">${icon('plus', 'ic-sm')}Upload JD</button>
+          <div class="menu-sep"></div>
+          <div class="mobile-user">${userMenuItemsHTML()}</div>
         </div>
-      </aside>
-      <div class="main">
-        <main class="content" id="page"></main>
-      </div>
+      </header>
+      <main class="content" id="page"></main>
     </div>`;
   }
-  function paintTheme() {
-    const b = $('#theme-btn'); if (!b) return;
+  function userMenuItemsHTML() {
     const d = isDark();
-    b.innerHTML = `${icon(d ? 'sun' : 'moon')}<span class="sb-label">${d ? 'Light mode' : 'Dark mode'}</span>`;
-    b.title = d ? 'Switch to light mode' : 'Switch to dark mode';
+    return `<div class="menu-head"><span class="avatar">${initials()}</span><span><b>${esc(displayName())}</b><small>${esc(USER.email)}</small></span></div>
+      <div class="menu-sep" role="separator"></div>
+      <a class="menu-item" role="menuitem" href="#settings" tabindex="-1">${icon('settings', 'ic-sm')}<span>Preferences</span></a>
+      <button class="menu-item" role="menuitemcheckbox" aria-checked="${d}" type="button" data-act="theme" tabindex="-1">${icon(d ? 'sun' : 'moon', 'ic-sm')}<span>Dark mode</span><span class="switch" aria-hidden="true"><i></i></span></button>
+      <div class="menu-sep" role="separator"></div>
+      <a class="menu-item danger" role="menuitem" href="#login" tabindex="-1">${icon('logout', 'ic-sm')}<span>Sign out</span></a>`;
   }
+  function paintTheme() {
+    const m = $('#user-menu'); if (m && !m.hidden) m.innerHTML = userMenuItemsHTML();
+    const mu = $('.mobile-user'); if (mu) mu.innerHTML = userMenuItemsHTML();
+  }
+  // Shrink the navbar into a pill after a little scrolling.
+  window.addEventListener('scroll', () => { const n = $('#nav'); if (n) n.classList.toggle('scrolled', window.scrollY > 24); }, { passive: true });
 
   /* ======================================================================
      Router
      ====================================================================== */
-  const ROUTES = ['login', 'dashboard', 'profiles', 'profile', 'candidate', 'results', 'report', 'settings'];
+  const ROUTES = ['login', 'home', 'dashboard', 'profiles', 'profile', 'candidate', 'results', 'report', 'settings'];
   function go(route) { if (location.hash === `#${route}`) render(); else location.hash = route; }
   function render() {
     let r = location.hash.replace('#', '');
@@ -252,13 +272,15 @@
     $$('#mock-bar a').forEach((a) => { if (a.dataset.mock === r) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (r === 'login') { Dots.stop(); $('#root').innerHTML = loginHTML(); Dots.start(); return; }
     Dots.stop();
+    if (r === 'dashboard') { location.replace('#home'); return; }
     if (r === 'results') { UI.step[UI.pid] = 3; UI.viewPick[UI.pid] = 'table'; location.replace('#profile'); return; }
     if (r === 'report') { $('#root').innerHTML = reportHTML(); window.scrollTo(0, 0); return; }
     if (!$('#shell')) $('#root').innerHTML = shellHTML();
     paintTheme();
     document.title = `${TITLES[r][0]} · RecruitAI`;
-    const nav = r === 'dashboard' ? 'dashboard' : r === 'settings' ? 'settings' : 'profiles';
-    $$('.sb-link[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const nav = r === 'home' ? 'home' : r === 'settings' ? null : 'profiles';
+    $$('.nav-pill[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const n = $('#nav'); if (n) n.classList.toggle('scrolled', window.scrollY > 24);
     if (entering && r === 'profile') UI.prompted[UI.pid] = false;
     if (entering && r === 'candidate') { UI.freshCandidate = true; UI.screenError = null; UI.ctab = 'overview'; UI.genDone = false; }
     renderPage();
@@ -267,12 +289,12 @@
   function renderPage() {
     const page = $('#page'); if (!page) return;
     const r = UI.route;
-    page.innerHTML = r === 'dashboard' ? dashboardHTML() : r === 'profiles' ? profilesHTML() : r === 'profile' ? profileHTML() : r === 'candidate' ? candidateHTML() : r === 'results' ? resultsHTML() : settingsHTML();
+    page.innerHTML = r === 'home' ? homeHTML() : r === 'profiles' ? profilesHTML() : r === 'profile' ? profileHTML() : r === 'candidate' ? candidateHTML() : r === 'results' ? resultsHTML() : settingsHTML();
     afterRender();
   }
   function afterRender() {
     if (UI.route === 'results') $$('#page .nf').forEach((el, i) => later(() => rollFromZero(el, Number(el.dataset.to)), i * 60));
-    if (UI.route === 'dashboard') {
+    if (UI.route === 'home') {
       $$('#page .nf').forEach((el, i) => later(() => rollFromZero(el, Number(el.dataset.to)), i * 70));
       $$('.kpi').forEach((k) => {
         k.addEventListener('pointermove', (e) => { const b = k.getBoundingClientRect(); k.style.setProperty('--mx', `${e.clientX - b.left}px`); k.style.setProperty('--my', `${e.clientY - b.top}px`); });
@@ -319,7 +341,7 @@
           <div><h1>RecruitAI Validator</h1><p>DIC HR screening system</p></div>
         </div>
         <form class="stack" id="login-form" data-form="login" novalidate>
-          <div class="field"><label class="label" for="login-email">HR email</label><input class="input" id="login-email" type="email" autocomplete="username" placeholder="hr@example.gov.in" value="hr.desk@dic.gov.in" required></div>
+          <div class="field"><label class="label" for="login-email">HR email</label><input class="input" id="login-email" type="email" autocomplete="username" placeholder="hr@example.gov.in" value="anita.rao@dic.gov.in" required></div>
           <div class="field"><label class="label" for="login-password">Password</label><input class="input" id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" value="sample-password" required></div>
           ${UI.loginError ? `<div class="note note-danger" role="alert">${icon('no')}<span>${esc(UI.loginError)}</span></div>` : ''}
           <button class="btn btn-primary" type="submit" id="login-btn" style="width:100%">${icon('login')}Sign in</button>
@@ -336,106 +358,139 @@
     btn.innerHTML = `${icon('check')}Signed in`;
     await wait(350);
     UI.loginError = null;
-    go('dashboard');
+    go('home');
   }
 
   /* ======================================================================
      Dashboard
      ====================================================================== */
   function kpiTarget(status) {
-    const withIt = S.profiles.map((p) => [p, p.candidates.filter((c) => c.status === status).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
-    return withIt;
+    return S.profiles.map((p) => [p, p.candidates.filter((c) => c.status === status).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   }
-  function dashboardHTML() {
+  // One line about where a post stands: its result counts, or what it is waiting for.
+  function profileState(p) {
+    const c = countBy(p.candidates);
+    const active = p.runs.find(isActive);
+    if (active) return `<span class="state-chip tone-info">${icon('loader', 'spin ic-xs')}Screening ${active.processed_count}/${active.total_candidates}</span>`;
+    if (!p.candidates.length) return `<span class="state-chip">${p.criteriaConfirmed ? 'No candidates yet' : 'Criteria not confirmed'}</span>`;
+    const screened = p.candidates.length - (c.not_evaluated || 0);
+    if (!screened) return `<span class="state-chip">${c.not_evaluated} not screened</span>`;
+    return `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${c.eligible || 0}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${c.needs_review || 0}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${c.not_eligible || 0}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
+  }
+  function homeHTML() {
     const all = S.profiles.flatMap((p) => p.candidates);
     const c = countBy(all);
     const screened = (c.eligible || 0) + (c.needs_review || 0) + (c.not_eligible || 0);
     const pct = (n) => (screened ? `${Math.round((100 * n) / screened)}%` : '—');
-    const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => b.r.t - a.r.t);
-    const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
+    const hour = new Date().getHours();
+    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
-        return `<div class="stack-lg">
-      <div class="page-head"><div><h2>Dashboard</h2><p>Live overview of all screening activity.</p></div></div>
+    const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
+    const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 6);
+    return `<div class="stack-lg">
+      <div class="home-head"><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">Sunday, 22 November 2026</p></div>
       <div class="kpis">
         ${kpi('profiles', 'briefcase', '', 'Job profiles', S.profiles.length, 'Open job profiles →')}
         ${kpi('candidates', 'users', '', 'Candidates', all.length, `<span class="num">${c.not_evaluated || 0}</span> not screened yet`)}
         ${kpi('eligible', 'ok', 'pass', 'Eligible', c.eligible || 0, `<span class="num">${pct(c.eligible || 0)}</span> of screened · ${where('eligible')}`)}
-        ${kpi('needs_review', 'warn', 'review', 'Needs manual review', c.needs_review || 0, where('needs_review'))}
-        ${kpi('not_eligible', 'no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened`)}
+        ${kpi('needs_review', 'warn', 'review', 'Needs review', c.needs_review || 0, where('needs_review'))}
+        ${kpi('not_eligible', 'no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened · ${where('not_eligible')}`)}
       </div>
-      <section class="card">
-        <div class="card-head"><h2 class="card-title">${icon('play')}Previous screening runs</h2><span class="xs muted">Newest first</span></div>
-        ${runs.length === 0 ? `<div class="empty"><div class="empty-ic">${icon('play')}</div><p class="strong">No screening runs yet</p><p class="small muted">Upload candidates to a job profile and run screening to see results here.</p><a class="btn-link" href="#profiles">Go to Job Profiles ${icon('arrow', 'ic-sm')}</a></div>` : `
-        <ul class="runs">${runs.map(({ r, p }) => `<li><button class="run" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
-          <div style="min-width:0"><p class="run-title">${esc(p.title)}</p><p class="run-meta num">${r.started_at} · ${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` <span class="fail">· ${r.failed_count} failed</span>` : ''}</p></div>
-          ${isActive(r) ? `<span class="mini-bar" aria-hidden="true"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : '<span></span>'}
-          <span class="row">${badge(r.status)}${icon('chev', 'muted')}</span></button></li>`).join('')}</ul>`}
-      </section>
+      <div class="home-grid">
+        <section class="card">
+          <div class="card-head"><h3 class="card-title">${icon('briefcase')}Job profiles</h3><a class="btn-link" href="#profiles">View all ${icon('arrow', 'ic-sm')}</a></div>
+          ${S.profiles.length ? `<ul class="plist">${S.profiles.map((p) => `<li><button class="prow" type="button" data-act="open-profile" data-pid="${p.id}">
+            <span class="prow-main"><b>${esc(p.title)}</b><small>${p.candidates.length ? plural(p.candidates.length, 'candidate') : esc(p.method_of_recruitment || 'Job profile')}</small></span>
+            <span class="prow-bar">${p.candidates.length ? distBar(p, true) : ''}</span>
+            <span class="prow-state">${profileState(p)}</span>
+            ${icon('chev', 'muted')}</button></li>`).join('')}</ul>` : `<div class="empty"><p class="strong">No job profiles yet</p><p class="small muted">Use Upload JD at the top to create the first one.</p></div>`}
+        </section>
+        <section class="card">
+          <div class="card-head"><h3 class="card-title">${icon('play')}Screening activity</h3></div>
+          ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li><button class="arow" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
+            <span class="row-between" style="flex-wrap:nowrap"><b>${esc(p.title)}</b>${badge(r.status)}</span>
+            <span class="small muted num">${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` · <span class="fail">${r.failed_count} failed</span>` : ''} · ${r.started_at}</span>
+            ${isActive(r) ? `<span class="mini-bar" style="width:100%"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : ''}
+          </button></li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
+        </section>
+      </div>
     </div>`;
   }
 
   /* ======================================================================
      Job profiles
      ====================================================================== */
-  function distBar(p) {
+  function distBar(p, compact) {
     const c = countBy(p.candidates);
     const n = p.candidates.length || 1;
     const seg = (k, v) => (v ? `<i style="width:${(100 * v) / n}%;background:var(--${k})"></i>` : '');
-    return `<div class="dist" aria-hidden="true">${seg('success', c.eligible || 0)}${seg('warning', c.needs_review || 0)}${seg('danger', c.not_eligible || 0)}${seg('border-strong', c.not_evaluated || 0)}</div>
-      <p class="xs muted num">${c.eligible || 0} eligible · ${c.needs_review || 0} review · ${c.not_eligible || 0} not eligible${c.not_evaluated ? ` · ${c.not_evaluated} not screened` : ''}</p>`;
+    const bar = `<div class="dist" aria-hidden="true">${seg('success', c.eligible || 0)}${seg('warning', c.needs_review || 0)}${seg('danger', c.not_eligible || 0)}${seg('border-strong', c.not_evaluated || 0)}</div>`;
+    if (compact) return bar;
+    return `${bar}<p class="xs muted num">${c.eligible || 0} eligible · ${c.needs_review || 0} review · ${c.not_eligible || 0} not eligible${c.not_evaluated ? ` · ${c.not_evaluated} not screened` : ''}</p>`;
   }
+  const jdDropHTML = (big) => UI.jdBusy
+    ? `<div class="drop ${big ? 'drop-big' : ''}"><div class="slot-ic">${icon('loader', 'spin')}</div><strong>Parsing JD…</strong><span class="small muted">Reading posts, criteria and relaxation rules.</span></div>`
+    : `<label class="drop ${big ? 'drop-big' : ''}" data-drop="jd"><div class="slot-ic">${icon('upload')}</div><strong>Drop the JD PDF here</strong><span class="small muted">One job profile is created per post in the JD.</span><span class="slot-browse">Browse</span><input type="file" hidden accept="application/pdf" data-file="jd"></label>`;
   function profilesHTML() {
     return `<div class="stack-lg">
-      <div class="page-head"><div><h2>Job profiles</h2><p>Upload a JD PDF. Posts, criteria and age relaxation rules are extracted automatically.</p></div></div>
-      ${UI.jdError ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
+      <div class="page-head"><div><h2>Job profiles</h2><p>Posts, criteria and age relaxation rules come from the JD you upload.</p></div></div>
+      ${UI.jdError && !$('#jd-modal') ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
       ${UI.jdResult ? `<div class="note note-success">${icon('ok')}<div>${esc(UI.jdResult.text)}${UI.jdResult.warnings.length ? `<ul style="padding-left:18px;margin-top:4px" class="review">${UI.jdResult.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div></div>` : ''}
-      <input type="file" id="jd-file" accept="application/pdf" hidden data-file="jd">
-      <div class="pgrid">
-        <button class="pnew" type="button" data-act="pick-jd" data-drop="jd" ${UI.jdBusy ? 'disabled' : ''}>
-          <span class="pnew-ic">${UI.jdBusy ? icon('loader', 'spin') : icon('upload')}</span>
-          <strong>${UI.jdBusy ? 'Parsing JD…' : 'Upload JD PDF'}</strong>
-          <span class="small muted">${UI.jdBusy ? 'Reading posts, criteria and relaxation rules.' : 'Drop a PDF here or browse. One job profile is created per post in the JD.'}</span>
-        </button>
-        ${S.profiles.map((p) => `
+      ${S.profiles.length ? `<div class="pgrid">${S.profiles.map((p) => `
         <article class="card pcard" data-act="open-profile" data-pid="${p.id}" tabindex="0" role="link" aria-label="Open ${esc(p.title)}">
-          <div class="row-between" style="align-items:flex-start;flex-wrap:nowrap">
-            <div style="min-width:0"><h3>${esc(p.title)}</h3>${p.method_of_recruitment ? `<p class="small muted" style="margin-top:2px">${esc(p.method_of_recruitment)}</p>` : ''}</div>
-          </div>
+          <div style="min-width:0"><h3>${esc(p.title)}</h3>${p.method_of_recruitment ? `<p class="small muted" style="margin-top:2px">${esc(p.method_of_recruitment)}</p>` : ''}</div>
           <div class="row">
             ${p.base_age_min != null && p.base_age_max != null ? `<span class="chip">Age ${p.base_age_min}–${p.base_age_max}</span>` : ''}
             <span class="chip">${plural(p.criteria.length, 'criterion', 'criteria')}</span>
             ${p.age_relaxation_rules.length ? `<span class="chip">${plural(p.age_relaxation_rules.length, 'relaxation rule')}</span>` : ''}
           </div>
-          ${p.candidates.length ? `<div class="stack" style="gap:6px"><p class="small strong">${plural(p.candidates.length, 'candidate')}</p>${distBar(p)}</div>` : '<p class="small muted">No candidates yet. Next step: confirm the criteria.</p>'}
+          ${p.candidates.length ? `<div class="stack" style="gap:6px"><p class="small strong">${plural(p.candidates.length, 'candidate')}</p>${distBar(p)}</div>` : `<p class="small muted">${p.criteriaConfirmed ? 'No candidates yet.' : 'Criteria not confirmed yet.'}</p>`}
           <span class="open">Open profile ${icon('arrow', 'ic-sm')}</span>
-        </article>`).join('')}
-      </div>
-      ${S.profiles.length === 0 ? `<div class="empty"><p class="strong">No job profiles yet</p><p class="small muted">Upload a recruitment JD PDF above to auto-create your first job profile and its screening criteria.</p></div>` : ''}
+        </article>`).join('')}</div>` : `<section class="stack" style="max-width:640px;margin:0 auto;width:100%;text-align:center">
+          <p class="strong">No job profiles yet</p><p class="small muted">Upload a recruitment JD PDF to create your first job profile and its screening criteria.</p>
+          ${jdDropHTML(true)}</section>`}
     </div>`;
   }
+  function openJDUpload() {
+    UI.jdError = null;
+    openOverlay(`<div id="jd-modal">${jdModalInner()}</div>`);
+  }
+  function jdModalInner() {
+    return `${modalHead('Upload JD', 'upload')}<div class="modal-body">
+      <p class="small muted">Posts, criteria and age relaxation rules are extracted automatically.</p>
+      ${jdDropHTML(false)}
+      ${UI.jdError ? `<div class="note note-danger" role="alert">${icon('warn')}<span>${esc(UI.jdError)}</span></div>` : ''}
+    </div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-overlay">Cancel</button></div>`;
+  }
   async function uploadJD(file) {
-    UI.jdError = null; UI.jdResult = null; UI.jdBusy = true; renderPage();
+    UI.jdError = null; UI.jdResult = null; UI.jdBusy = true;
+    const paint = () => { const m = $('#jd-modal'); if (m) m.innerHTML = jdModalInner(); else if (UI.route === 'profiles') renderPage(); };
+    paint();
     await wait(1800);
     UI.jdBusy = false;
-    if (UI.errors) { UI.jdError = 'This PDF has no readable text. Upload a text-based PDF, not a scanned copy.'; renderPage(); return; }
-    if (UI.jdNames.includes(file.name)) { UI.jdResult = { text: 'This JD was already uploaded. Showing the existing profile(s) instead of creating duplicates.', warnings: [] }; renderPage(); return; }
-    UI.jdNames.push(file.name);
-    const n = S.profiles.length;
-    const mk = (title, pay, gen) => M.profile({
-      id: `p${Date.now()}${title.length}`, gen, title, method_of_recruitment: 'Direct recruitment', pay_scale: pay, base_age_min: 18, base_age_max: 27, cutoff: '01 Jan 2027',
-      age_relaxation_rules: [{ category: 'OBC', years: 3 }, { category: 'SC', years: 5 }, { category: 'ST', years: 5 }],
-      criteria: [
-        M.crit(`n${n}a`, 'age', 'Age between 18 and 27 years as on 01-01-2027.', true),
-        M.crit(`n${n}b`, 'education', 'B.Com from a recognised university.', true),
-        M.crit(`n${n}c`, 'experience', 'Minimum 1 year in accounts or office administration.', true),
-        M.crit(`n${n}d`, 'skill', 'Tally, GST returns and MS Excel.', false, { skill_items: [{ name: 'Tally', weight: 1 }, { name: 'GST returns', weight: 1 }, { name: 'MS Excel', weight: 0.5 }], related_mark: 0.5 }),
-        M.crit(`n${n}e`, 'other', 'Working knowledge of PFMS is desirable.', false),
-      ],
-    });
-    S.profiles.unshift(mk('Junior Assistant', 'Pay Level 4 (₹25,500–81,100)', 'accounts'), mk('Senior Assistant', null, 'accounts'));
-    UI.jdResult = { text: 'Created 2 job profiles from this JD.', warnings: ['Pay scale not found for Senior Assistant. Add it on the profile.'] };
-    renderPage();
-    toast('JD parsed', '2 job profiles created.');
+    if (UI.errors) { UI.jdError = 'This PDF has no readable text. Upload a text-based PDF, not a scanned copy.'; paint(); return; }
+    if (UI.jdNames.includes(file.name)) {
+      UI.jdResult = { text: 'This JD was already uploaded. Showing the existing profile(s) instead of creating duplicates.', warnings: [] };
+    } else {
+      UI.jdNames.push(file.name);
+      const n = S.profiles.length;
+      const mk = (title, pay, gen) => M.profile({
+        id: `p${Date.now()}${title.length}`, gen, title, method_of_recruitment: 'Direct recruitment', pay_scale: pay, base_age_min: 18, base_age_max: 27, cutoff: '01 Jan 2027',
+        age_relaxation_rules: [{ category: 'OBC', years: 3 }, { category: 'SC', years: 5 }, { category: 'ST', years: 5 }],
+        criteria: [
+          M.crit(`n${n}a`, 'age', 'Age between 18 and 27 years as on 01-01-2027.', true),
+          M.crit(`n${n}b`, 'education', 'B.Com from a recognised university.', true),
+          M.crit(`n${n}c`, 'experience', 'Minimum 1 year in accounts or office administration.', true),
+          M.crit(`n${n}d`, 'skill', 'Tally, GST returns and MS Excel.', false, { skill_items: [{ name: 'Tally', weight: 1 }, { name: 'GST returns', weight: 1 }, { name: 'MS Excel', weight: 0.5 }], related_mark: 0.5 }),
+          M.crit(`n${n}e`, 'other', 'Working knowledge of PFMS is desirable.', false),
+        ],
+      });
+      S.profiles.unshift(mk('Junior Assistant', 'Pay Level 4 (₹25,500–81,100)', 'accounts'), mk('Senior Assistant', null, 'accounts'));
+      UI.jdResult = { text: 'Created 2 job profiles from this JD.', warnings: ['Pay scale not found for Senior Assistant. Add it on the profile.'] };
+      toast('JD parsed', '2 job profiles created.');
+    }
+    closeOverlay(true);
+    go('profiles');
   }
 
   /* ======================================================================
@@ -950,7 +1005,7 @@
     }, run.processed_count === 0 ? 900 : 360 + Math.random() * 480);
   }
   function onProgress(p, run, c) {
-    if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) { if (UI.route === 'dashboard') renderPage(); return; }
+    if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) { if (UI.route === 'home') renderPage(); return; }
     if (!isActive(run)) { renderPage(); return; }
     refresh(p, 'run', 'resume');
     if (viewOf(p) === 'board' && c && c.status !== 'not_evaluated') boardInsert(p, c);
@@ -985,8 +1040,12 @@
       ${item('delete-profile', 'trash', 'Delete JD', { danger: true, extra: `data-pid="${p.id}" data-from="profile"` })}`;
   }
   function closeMenus(focusBtn) {
-    const m = $('#more-menu');
-    if (m && !m.hidden) { m.hidden = true; const b = $('#more-btn'); b.setAttribute('aria-expanded', 'false'); if (focusBtn) b.focus(); }
+    [['#more-menu', '#more-btn'], ['#user-menu', '#user-btn']].forEach(([mi, bi]) => {
+      const m = $(mi);
+      if (m && !m.hidden) { m.hidden = true; const b = $(bi); b.setAttribute('aria-expanded', 'false'); if (focusBtn) b.focus(); }
+    });
+    const mob = $('#mobile-menu');
+    if (mob && !mob.hidden) { mob.hidden = true; const b = $('#mobile-btn'); b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Open menu'); if (focusBtn) b.focus(); }
     const fp = $('#filters-pop');
     if (fp && !fp.hidden) { fp.hidden = true; UI.filtersOpen = false; const b = $('#filters-btn'); if (b) { b.setAttribute('aria-expanded', 'false'); if (focusBtn) b.focus(); } }
   }
@@ -1410,7 +1469,7 @@
     return `<div class="stack-lg" style="max-width:720px">
       <div class="page-head"><div><h2>Preferences</h2><p>Your account and department sheet templates.</p></div></div>
       <section class="card card-pad stack"><h2 class="card-title">${icon('mail')}Account</h2>
-        <div><p class="small strong">hr.desk@dic.gov.in</p><p class="small muted">HR reviewer</p></div></section>
+        <div class="row" style="gap:12px"><span class="avatar">${initials()}</span><div><p class="small strong">${esc(displayName())}</p><p class="small muted">${esc(USER.email)} · HR reviewer</p></div></div></section>
       <section class="card card-pad stack">
         <div class="row-between"><h2 class="card-title">${icon('sheet')}Department templates</h2>${t ? '' : `<button class="btn btn-secondary btn-sm" type="button" data-act="tmpl-new">${icon('plus', 'ic-sm')}New template</button>`}</div>
         <p class="small muted">A template tells the system how a department's candidate sheet is laid out, so each department can keep its own column names.</p>
@@ -1443,7 +1502,7 @@
   function markOutdated(p) { p.candidates.forEach((c) => { if (c.computed_status) c.results_outdated = true; }); p.criteriaEditedAt = now(); UI.prompted[p.id] = false; }
 
   document.addEventListener('click', async (e) => {
-    if (!e.target.closest('.menu-wrap') && !e.target.closest('.pop-wrap')) closeMenus();
+    if (!e.target.closest('.menu-wrap, .pop-wrap, .nav-burger, .mobile-menu')) closeMenus();
     else if (e.target.closest('.menu-item')) closeMenus();
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
@@ -1463,7 +1522,7 @@
       case 'open-report': UI.report = el.dataset.kind; go('report'); break;
       case 'print': toast('Opens the print dialog', 'In the app this prints the report or saves it as a PDF.', 'info'); break;
       case 'open-doc': toast('Opens the document', 'In the app the cited PDF opens in a new tab.', 'info'); break;
-      case 'pick-jd': $('#jd-file').click(); break;
+      case 'open-jd': closeMenus(); openJDUpload(); break;
       case 'delete-profile': {
         e.stopPropagation();
         const dp = prof(el.dataset.pid);
@@ -1472,7 +1531,7 @@
       }
       case 'confirm-yes': { const fn = confirmFn; confirmFn = null; closeOverlay(); if (fn) fn(); break; }
       case 'close-overlay': closeOverlay(); break;
-      case 'step': { const from = $('.tab[aria-selected="true"]'); UI.step[p.id] = Number(el.dataset.n); if (Number(el.dataset.n) === 2 && UI.uploadPhase[p.id] === 'error') UI.uploadPhase[p.id] = 'idle'; const x = from ? from.offsetLeft : null, w = from ? from.offsetWidth : null; renderPage(); const ind = $('.tab-ind'); if (ind && x != null) { ind.style.transition = 'none'; ind.style.width = `${w}px`; ind.style.transform = `translateX(${x}px)`; void ind.offsetWidth; ind.style.transition = ''; } later(() => placeStepInd(false), 0); window.scrollTo({ top: 0 }); break; }
+      case 'step': { const from = $('.tab[aria-selected="true"]'); if (Number(el.dataset.n) === 2 && stepOf(p) === 1) p.criteriaConfirmed = true; UI.step[p.id] = Number(el.dataset.n); if (Number(el.dataset.n) === 2 && UI.uploadPhase[p.id] === 'error') UI.uploadPhase[p.id] = 'idle'; const x = from ? from.offsetLeft : null, w = from ? from.offsetWidth : null; renderPage(); const ind = $('.tab-ind'); if (ind && x != null) { ind.style.transition = 'none'; ind.style.width = `${w}px`; ind.style.transform = `translateX(${x}px)`; void ind.offsetWidth; ind.style.transition = ''; } later(() => placeStepInd(false), 0); window.scrollTo({ top: 0 }); break; }
       case 'back-to-upload': UI.uploadPhase[p.id] = 'idle'; UI.step[p.id] = 2; renderPage(); break;
       /* rules */
       case 'comp-add': rulesDraft(p).comps.push({ name: '', weight: 0 }); UI.rulesDirty[p.id] = true; renderPage(); break;
@@ -1502,6 +1561,18 @@
       case 'upload': doUpload(p); break;
       /* results */
       case 'view': UI.viewPick[p.id] = el.dataset.v; refresh(p, 'listcard'); break;
+      case 'user-toggle': {
+        const m = $('#user-menu'); const open = m.hidden;
+        closeMenus();
+        if (open) { m.innerHTML = userMenuItemsHTML(); m.hidden = false; el.setAttribute('aria-expanded', 'true'); const first = $('.menu-item', m); if (first) first.focus(); }
+        break;
+      }
+      case 'mobile-toggle': {
+        const m = $('#mobile-menu'); const open = m.hidden;
+        closeMenus();
+        m.hidden = !open; el.setAttribute('aria-expanded', String(open)); el.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+        break;
+      }
       case 'menu-toggle': {
         const m = $('#more-menu'); const open = m.hidden;
         closeMenus();
@@ -1560,10 +1631,10 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('#overlay').innerHTML) { closeOverlay(); return; }
-    if (e.key === 'Escape' && ($('#more-menu:not([hidden])') || $('#filters-pop:not([hidden])'))) { closeMenus(true); return; }
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest('#more-menu')) {
+    if (e.key === 'Escape' && $('.menu:not([hidden]), #filters-pop:not([hidden]), #mobile-menu:not([hidden])')) { closeMenus(true); return; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest('.menu')) {
       e.preventDefault();
-      const items = $$('#more-menu .menu-item:not(:disabled)'); const i = items.indexOf(e.target);
+      const items = $$('.menu-item:not(:disabled)', e.target.closest('.menu')); const i = items.indexOf(e.target);
       items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.pcard')) { e.preventDefault(); e.target.click(); }
@@ -1673,7 +1744,7 @@
   /* ---------- mockup bar ---------- */
   function paintMockBar() {
     $('#mock-bar').innerHTML = `<span class="chip-m">Mockup · sample data</span>
-      <a href="#login" data-mock="login">Login</a><a href="#dashboard" data-mock="dashboard">Dashboard</a><a href="#profiles" data-mock="profiles">Job profiles</a>
+      <a href="#login" data-mock="login">Login</a><a href="#home" data-mock="home">Home</a><a href="#profiles" data-mock="profiles">Job profiles</a>
       <button type="button" data-act="go-live">Live screening</button><button type="button" data-act="go-candidate">Candidate</button><button type="button" data-act="go-report">Report</button>
       <a href="#settings" data-mock="settings">Preferences</a>
       <button type="button" data-act="errors" aria-pressed="${UI.errors}" title="Show the error states">${icon('bug')}Errors: ${UI.errors ? 'on' : 'off'}</button>

@@ -131,7 +131,7 @@
     return Object.assign({
       experience_tolerance_years: 1, exception_skills_threshold: 80, weight_skills: 40, weight_desirable: 15,
       competencies: DEFAULT_COMPS(), rank_by_suitability: true, close_miss_skills_min: 70,
-      candidates: [], runs: [], uploadMode: 'roster', uploadSummary: null, criteriaEditedAt: null,
+      candidates: [], runs: [], uploadMode: 'roster', uploadSummary: null, criteriaEditedAt: null, criteriaConfirmed: false,
     }, o);
   }
 
@@ -431,6 +431,7 @@
     const profiles = seedProfiles();
     const p1 = profiles[0], p2 = profiles[1];
     // Assistant Programmer: roster + resumes ZIP uploaded, nobody screened yet (the live screening demo).
+    p1.criteriaConfirmed = true; p2.criteriaConfirmed = true;
     p1.candidates = Array.from({ length: 36 }, (_, i) => makeCandidate(p1, i, 'roster_resumes', 11));
     p1.uploadSummary = { mode: 'roster_resumes', total: 36, replaced: 0, complete: 36, incomplete: 0, missing: 0, resumesMatched: 36, unmatchedFiles: ['CV_final(1).pdf'] };
     // Data Analyst: roster with resume links. A full screening on 18 Nov, the criteria were edited on 19 Nov,
