@@ -342,23 +342,6 @@
   /* ======================================================================
      Dashboard
      ====================================================================== */
-  // "What to do next": one action card per thing that needs HR, newest work first.
-  function nextActions() {
-    const acts = [];
-    S.profiles.forEach((p) => {
-      const c = countBy(p.candidates), fs = fetchStatus(p);
-      const active = p.runs.find(isActive), resumable = p.runs.find((r) => r.remaining_candidates);
-      const outdated = p.candidates.filter((x) => x.results_outdated).length;
-      if (active) acts.push({ p, n: active.total_candidates - active.processed_count, what: 'candidates being screened now', cta: 'Watch', ic: 'loader', step: 3 });
-      else if (resumable) acts.push({ p, n: resumable.remaining_candidates, what: 'not reached by a stopped screening', cta: 'Continue', ic: 'play', step: 3 });
-      if (c.not_evaluated && !active) acts.push({ p, n: c.not_evaluated, what: 'candidates not screened', cta: 'Screen now', ic: 'play', step: 3 });
-      if (fs.shortlisted_waiting) acts.push({ p, n: fs.shortlisted_waiting, what: 'shortlisted candidates need their resume', cta: 'Fetch resumes', ic: 'filedown', step: 3 });
-      if (outdated && !active) acts.push({ p, n: outdated, what: 'results are outdated after a criteria edit', cta: 'Re-screen', ic: 'rotate', step: 3 });
-      if (c.needs_review) acts.push({ p, n: c.needs_review, what: 'candidates need manual review', cta: 'Review', ic: 'warn', step: 3, filter: 'needs_review' });
-      if (!p.candidates.length) acts.push({ p, n: null, what: 'Confirm the criteria and upload candidates', cta: 'Set up', ic: 'upload', step: 1 });
-    });
-    return acts;
-  }
   function kpiTarget(status) {
     const withIt = S.profiles.map((p) => [p, p.candidates.filter((c) => c.status === status).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
     return withIt;
@@ -371,9 +354,8 @@
     const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => b.r.t - a.r.t);
     const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
     const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
-    const acts = nextActions();
-    return `<div class="stack-lg">
-      <div class="page-head"><div><h2>Dashboard</h2><p>What needs you today, across every job profile.</p></div></div>
+        return `<div class="stack-lg">
+      <div class="page-head"><div><h2>Dashboard</h2><p>Live overview of all screening activity.</p></div></div>
       <div class="kpis">
         ${kpi('profiles', 'briefcase', '', 'Job profiles', S.profiles.length, 'Open job profiles →')}
         ${kpi('candidates', 'users', '', 'Candidates', all.length, `<span class="num">${c.not_evaluated || 0}</span> not screened yet`)}
@@ -381,13 +363,6 @@
         ${kpi('needs_review', 'warn', 'review', 'Needs manual review', c.needs_review || 0, where('needs_review'))}
         ${kpi('not_eligible', 'no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened`)}
       </div>
-      <section class="stack">
-        <h3 class="sec-title">What to do next</h3>
-        ${acts.length ? `<div class="acts">${acts.slice(0, 6).map((a) => `<button class="card act-card" type="button" data-act="dash-go" data-pid="${a.p.id}" data-step="${a.step}" ${a.filter ? `data-filter="${a.filter}"` : ''}>
-          <span class="act-ic">${icon(a.ic, a.ic === 'loader' ? 'spin' : '')}</span>
-          <span class="act-text">${a.n != null ? `<b class="num">${a.n}</b> ` : ''}${a.what}<small>${esc(a.p.title)}</small></span>
-          <span class="act-cta">${a.cta}${icon('arrow', 'ic-sm')}</span></button>`).join('')}</div>` : `<div class="card empty"><div class="empty-ic">${icon('ok')}</div><p class="strong">You're all caught up</p><p class="small muted">Nothing needs your attention right now.</p></div>`}
-      </section>
       <section class="card">
         <div class="card-head"><h2 class="card-title">${icon('play')}Previous screening runs</h2><span class="xs muted">Newest first</span></div>
         ${runs.length === 0 ? `<div class="empty"><div class="empty-ic">${icon('play')}</div><p class="strong">No screening runs yet</p><p class="small muted">Upload candidates to a job profile and run screening to see results here.</p><a class="btn-link" href="#profiles">Go to Job Profiles ${icon('arrow', 'ic-sm')}</a></div>` : `
@@ -1510,11 +1485,6 @@
         const t = kpiTarget(k);
         if (!t.length) { go('profiles'); break; }
         const pp = t[0][0]; UI.pid = pp.id; UI.step[pp.id] = 3; UI.viewPick[pp.id] = 'table'; Object.assign(tf(pp), { status: k, q: '' }); go('profile'); break;
-      }
-      case 'dash-go': {
-        const pp = prof(el.dataset.pid); UI.pid = pp.id; UI.step[pp.id] = Number(el.dataset.step);
-        if (el.dataset.filter) { UI.viewPick[pp.id] = 'table'; Object.assign(tf(pp), { status: el.dataset.filter, q: '' }); }
-        go('profile'); break;
       }
       /* criteria */
       case 'crit-add-toggle': UI.crit.adding = !UI.crit.adding; UI.crit.newc = { type: 'other', description: '', is_essential: true, required_match_percentage: null, skill_items: [], related_mark: null }; renderPage(); break;
