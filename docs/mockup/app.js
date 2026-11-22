@@ -811,6 +811,13 @@
     else if (fs.shortlisted_waiting) { ic = 'loader'; text = 'Finishing screening: checking resumes of shortlisted candidates…'; }
     else if (outdated) { ic = 'warn'; tone = 'warning'; text = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; action = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
 
+    if (!text) {
+      const failedList = p.candidates.filter((x) => x.resume_fetch_status === 'failed');
+      const retryable = failedList.filter((x) => !x.manual_retried).length;
+      const show = '<button class="btn btn-ghost" type="button" data-act="show-failed">Show them</button>';
+      if (retryable) { ic = 'warn'; tone = 'warning'; text = `${plural(failedList.length, 'resume link')} couldn’t be opened, even after an automatic retry. ${failedList.length === 1 ? 'That candidate is' : 'Those candidates are'} in manual review.`; action = `${show}<button class="btn btn-secondary" type="button" data-act="retry-failed">${icon('rotate')}Retry failed resumes (${retryable})</button>`; }
+      else if (failedList.length) { ic = 'info'; tone = 'warning'; text = `${plural(failedList.length, 'resume link')} still can’t be opened. The file is probably not shared or the link is wrong. Ask ${failedList.length === 1 ? 'the candidate' : 'these candidates'} for a working link, or decide manually.`; action = show; }
+    }
     const errs = `${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}`;
     if (!text) return errs;
     return `<section class="card actbar ${tone ? `actbar-${tone}` : ''}" aria-live="polite">
@@ -907,7 +914,7 @@
         <td>${statusBadges(c)}${c.status === 'not_eligible' && failedMust(c).length ? `<p class="cell-note">Failed: ${esc(failedMust(c).join(', '))}</p>` : c.review_note && c.review_tag ? `<p class="cell-note">${esc(c.review_note)}</p>` : ''}</td>
         <td class="strong num">${c.suitability_score != null ? c.suitability_score : '—'}</td>
         <td class="strong num">${c.skill_match_percentage != null ? `${c.skill_match_percentage}%` : '—'}</td>
-        <td class="nowrap">${c.resume_fetch_status ? `<span title="${esc(c.resume_fetch_error || '')}">${badge(c.resume_fetch_status)}</span>` : badge(c.ingestion_status)}</td></tr>`).join('')}
+        <td class="nowrap">${c.resume_fetch_status === 'failed' ? `<span class="badge tone-danger" title="${esc(c.resume_fetch_error || '')}">${icon('no')}${esc((FETCH_FAIL[c.fetch_reason] || ['Fetch failed'])[0])}</span>` : c.resume_fetch_status ? badge(c.resume_fetch_status) : badge(c.ingestion_status)}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
 
@@ -1021,7 +1028,6 @@
     return `${item('step', 'upload', has ? 'Upload more' : 'Upload candidates', { extra: 'data-n="2"', disabled: busy })}
       ${item('add-candidate', 'userplus', 'Add candidate')}
       ${item('open-rescreen', 'rotate', 'Re-screen all', { disabled: busy || !has })}
-      ${fetchStatus(p).failed ? item('retry-failed', 'filedown', `Retry failed resume links (${fetchStatus(p).failed})`, { disabled: busy }) : ''}
       ${sel ? item('rescreen-these', 'rotate', `Re-screen these (${sc.length})`, { disabled: busy || !sc.length }) : ''}
       <div class="menu-sep" role="separator"></div>
       ${sel ? item('delete-these', 'trash', `Delete these (${sc.length})`, { danger: true, disabled: busy || !sc.length }) : ''}
@@ -1072,38 +1078,50 @@
     openOverlay(`${modalHead(title, 'info')}<div class="modal-body">${body}</div><div class="modal-foot"><button class="btn btn-primary" type="button" data-act="close-overlay" autofocus>Got it</button></div>`);
   }
 
+  // Why a resume link failed. Temporary problems clear on the automatic retry; link problems don't.
+  const FETCH_FAIL = {
+    not_shared: ['Link not shared', 'The link returned 403: the file is private, so it could not be downloaded.'],
+    not_found: ['File not found', 'The link returned 404: there is no file at this address.'],
+    timeout: ['Timed out', 'The link took too long to respond.'],
+  };
+  // Mockup outcome per attempt: 1 = first fetch, 2 = automatic retry, 3 = HR's one manual retry.
+  function fetchOutcome(c, attempt) {
+    const h = M.hash(c.id) % 12;
+    if (attempt === 1 && (h === 3 || h === 9)) return 'timeout';
+    if (attempt <= 2 && h === 0) return 'not_shared';
+    if (h === 6) return 'not_found';
+    return null; // h === 0 succeeds on the manual retry: the candidate has since shared the file
+  }
   async function fetchResumes(p, retry, opts = {}) {
     if (UI.errors) { UI.fetchError[p.id] = 'Resume fetching is not available right now. Try again in a few minutes.'; refresh(p, 'run'); return; }
     UI.fetchError[p.id] = null;
-    const targets = p.candidates.filter((c) => (retry ? c.resume_fetch_status === 'failed' : c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')));
+    const targets = p.candidates.filter((c) => (retry ? c.resume_fetch_status === 'failed' && !c.manual_retried : c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')));
     if (!targets.length) return;
-    targets.forEach((c) => { c.resume_fetch_status = 'fetching'; c.resume_fetch_error = null; });
+    const attempt = async (c, n) => {
+      await wait(n === 2 ? 260 : 380);
+      if (!p.candidates.includes(c)) return;
+      const why = fetchOutcome(c, n);
+      if (why) { c.resume_fetch_status = 'failed'; c.fetch_reason = why; c.resume_fetch_error = FETCH_FAIL[why][1]; }
+      else { c.resume_fetch_status = 'fetched'; c.fetch_reason = null; c.resume_fetch_error = null; c.documents = [{ id: 'd1', original_filename: `${M.slug(c.name)}_resume.pdf` }]; }
+    };
+    targets.forEach((c) => { c.resume_fetch_status = 'fetching'; c.resume_fetch_error = null; if (retry) c.manual_retried = true; });
     UI.fetchProg[p.id] = { active: true, done: 0, total: targets.length };
     refresh(p, 'run', 'list');
-    for (const c of targets) {
-      await wait(380);
-      if (!p.candidates.includes(c)) continue;
-      if (!retry && M.hash(c.id) % 6 === 0) { c.resume_fetch_status = 'failed'; c.resume_fetch_error = 'The link returned 403: the Google Drive file is not shared.'; M.applyEvaluation(c, p); }
-      else { c.resume_fetch_status = 'fetched'; c.documents = [{ id: 'd1', original_filename: `${M.slug(c.name)}_resume.pdf` }]; }
-      UI.fetchProg[p.id].done++;
-      refresh(p, 'run', 'list');
-    }
+    for (const c of targets) { await attempt(c, retry ? 3 : 1); UI.fetchProg[p.id].done++; refresh(p, 'run', 'list'); }
+    // One silent automatic retry: temporary problems (timeouts, a slow server) clear here without HR doing anything.
+    if (!retry) for (const c of targets.filter((x) => x.resume_fetch_status === 'failed')) { await attempt(c, 2); refresh(p, 'run', 'list'); }
     UI.fetchProg[p.id].active = false;
+    targets.filter((c) => c.resume_fetch_status === 'failed').forEach((c) => M.applyEvaluation(c, p));
     // The fetched candidates are screened again with their resume.
     const got = targets.filter((c) => c.resume_fetch_status === 'fetched' && p.candidates.includes(c));
     UI.pass2[p.id] = { active: got.length > 0, done: 0, total: got.length };
     refresh(p, 'run');
-    for (const c of got) {
-      await wait(320);
-      M.applyEvaluation(c, p);
-      UI.pass2[p.id].done++;
-      refresh(p, 'run', 'list');
-    }
+    for (const c of got) { await wait(320); M.applyEvaluation(c, p); UI.pass2[p.id].done++; refresh(p, 'run', 'list'); }
     UI.pass2[p.id].active = false;
     refresh(p, 'run', 'list');
     const failed = targets.length - got.length;
-    if (opts.auto) toast('Screening finished', `${p.candidates.length - (countBy(p.candidates).not_evaluated || 0)} candidates ranked${failed ? `. ${plural(failed, 'resume link')} couldn’t be opened; ${failed === 1 ? 'that candidate is' : 'those candidates are'} in manual review` : ''}.`, failed ? 'warning' : 'success');
-    else toast('Resume links retried', `${got.length} retrieved${failed ? `, ${failed} still failing` : ''}.`, failed ? 'warning' : 'success');
+    if (retry) toast(failed ? 'Some links still don’t open' : 'All resumes retrieved', failed ? `${got.length} retrieved. ${plural(failed, 'link')} still can’t be opened, so ${failed === 1 ? 'that is a link problem' : 'those are link problems'}.` : `${got.length} retrieved and checked.`, failed ? 'warning' : 'success');
+    else toast('Screening finished', `${p.candidates.length - (countBy(p.candidates).not_evaluated || 0)} candidates ranked${failed ? `. ${plural(failed, 'resume link')} couldn’t be opened` : ''}.`, failed ? 'warning' : 'success');
   }
 
   /* ======================================================================
@@ -1311,7 +1329,7 @@
         <section class="card card-pad stack"><h3 class="card-title">${icon('award')}Certificates mentioned in CV</h3>
           ${c.cv_certifications == null ? `<p class="small muted">${screened ? 'No readable CV/resume was found for this candidate, so no certificates could be extracted.' : 'Certificates are extracted from the CV when the candidate is screened.'}</p>` : !c.cv_certifications.length ? '<p class="small muted">The CV does not mention any certificates.</p>' : `<ul class="list-rows">${c.cv_certifications.map((x) => `<li><p class="small strong">${esc(x.name)}</p>${x.issuer || x.year ? `<p class="xs muted">${esc([x.issuer, x.year].filter(Boolean).join(' · '))}</p>` : ''}</li>`).join('')}</ul>`}</section>
         <section class="card card-pad stack"><div class="row-between"><h3 class="card-title">${icon('file')}Documents on file</h3>${badge(c.ingestion_status)}</div>
-          ${c.documents.length ? `<ul class="list-rows">${c.documents.map((d) => `<li class="row-between"><span class="small strong">${esc(d.original_filename)}</span><button class="btn-link" type="button" data-act="open-doc">Open ${icon('arrow', 'ic-xs')}</button></li>`).join('')}</ul>` : `<p class="small muted">${c.resume_fetch_status === 'pending' ? 'The resume has not been fetched yet. Fetch it from the job profile.' : 'No documents on file.'}</p>`}</section>
+          ${c.documents.length ? `<ul class="list-rows">${c.documents.map((d) => `<li class="row-between"><span class="small strong">${esc(d.original_filename)}</span><button class="btn-link" type="button" data-act="open-doc">Open ${icon('arrow', 'ic-xs')}</button></li>`).join('')}</ul>` : `<p class="small muted">${c.resume_fetch_status === 'failed' ? `The resume link couldn’t be opened: ${esc((FETCH_FAIL[c.fetch_reason] || ['Fetch failed'])[0])}. ${esc(c.resume_fetch_error || '')} Ask the candidate for a working link, or decide manually.` : c.resume_fetch_status === 'pending' ? 'The resume is downloaded automatically during screening.' : 'No documents on file.'}</p>`}</section>
       </div>`;
     }
     return `<div class="stack-lg">
@@ -1602,6 +1620,7 @@
       }
       case 'fetch-resumes': fetchResumes(p, false); break;
       case 'retry-failed': fetchResumes(p, true); break;
+      case 'show-failed': { Object.assign(tf(p), { resume: 'failed', status: 'all', q: '' }); UI.viewPick[p.id] = 'table'; refresh(p, 'listcard'); const t = $('#pt-listcard'); if (t) t.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }); break; }
       case 'add-candidate': openAddCandidate(); break;
       case 'quick-look': openQuickLook(p, findCand(p, el.dataset.cid)); break;
       /* candidate page */
