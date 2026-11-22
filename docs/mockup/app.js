@@ -783,68 +783,41 @@
     p.candidates.forEach((c) => { if (c.resume_fetch_status) s[c.resume_fetch_status]++; if (c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')) s.shortlisted_waiting++; });
     return s;
   }
-  // The whole pipeline in one strip: Pass 1 (sheet) → Fetch resumes → Pass 2 (resume) → Ranked.
-  // Uploads that already include resumes skip the fetch, so they show Screening → Ranked.
-  // Only the next action is a primary button.
+  // One slim action line, shown only when HR has something to do; when everything is done it
+  // disappears and the page is just the candidate list. Same actions as main's screening card and
+  // Resumes panel: screen, stop / continue, fetch resumes, retry failed, re-screen outdated.
   function stripHTML(p) {
     const fs = fetchStatus(p);
     const c = countBy(p.candidates);
     const run = runOf(p);
     const phase = UI.uploadPhase[p.id] || 'idle';
-    const roster = p.candidates.some((x) => x.resume_fetch_status);
     const unscreened = c.not_evaluated || 0;
     const active = isActive(run);
     const resumable = run && run.remaining_candidates ? run : p.runs.find((r) => r.remaining_candidates);
-    const fp = UI.fetchProg[p.id];
-    const p2 = UI.pass2[p.id];
-    const fetching = !!(fp && fp.active);
-    const pass2 = !!(p2 && p2.active);
+    const fp = UI.fetchProg[p.id], p2 = UI.pass2[p.id];
+    const fetching = !!(fp && fp.active), pass2 = !!(p2 && p2.active);
     const outdated = p.candidates.filter((x) => x.results_outdated).length;
-    const has = p.candidates.length > 0;
-    const pass1Done = has && !unscreened && !resumable && !active;
-    const fetchDone = pass1Done && !fs.shortlisted_waiting && !fetching && fs.fetched + fs.failed > 0;
-    const pass2Done = fetchDone && !pass2;
-    const s1 = active ? 'active' : resumable ? 'halt' : pass1Done ? 'done' : '';
-    const runSub = active ? `${run.processed_count} of ${run.total_candidates}` : resumable ? `Stopped at ${resumable.processed_count} of ${resumable.total_candidates}` : pass1Done ? `${p.candidates.length - unscreened} screened` : has ? `${unscreened} waiting` : 'No candidates yet';
-    const steps = roster ? [
-      [s1, 'Pass 1 · sheet', runSub],
-      [fetching ? 'active' : fetchDone ? 'done' : '', 'Fetch resumes', fetching ? `${fp.done} of ${fp.total}` : fetchDone ? `${fs.fetched} fetched${fs.failed ? ` · ${fs.failed} failed` : ''}` : fs.shortlisted_waiting ? `${fs.shortlisted_waiting} shortlisted` : 'For shortlisted only'],
-      [pass2 ? 'active' : pass2Done ? 'done' : '', 'Pass 2 · resume', pass2 ? `${p2.done} of ${p2.total}` : pass2Done ? `${fs.fetched} re-screened` : 'After fetching'],
-      [pass2Done && !outdated && !fs.shortlisted_waiting ? 'done' : '', 'Ranked', 'Best first'],
-    ] : [
-      [s1, 'Screening · sheet + resume', runSub],
-      [pass1Done && !outdated ? 'done' : '', 'Ranked', 'Best first'],
-    ];
-    // Next action, line and progress.
-    let primary = '', line = '', bar = null, badgeHtml = '';
     const btn = (act, ic, label, extra = '') => `<button class="btn btn-primary" type="button" data-act="${act}" ${extra}>${icon(ic)}${label}</button>`;
-    if (phase === 'uploading') { line = 'Uploading candidates and matching documents…'; badgeHtml = `<span class="badge tone-info">${icon('loader', 'spin')}Uploading</span>`; }
-    else if (phase === 'error') { line = `Upload failed. ${UI.uploadError[p.id]}`; primary = btn('back-to-upload', 'back', 'Back to upload'); }
-    else if (active) { line = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening… ${run.processed_count} of ${run.total_candidates} done.`; bar = run.processed_count / run.total_candidates; badgeHtml = badge(run.status); primary = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
-    else if (resumable) { line = 'Stopped. The rest keep their previous result.'; bar = resumable.processed_count / resumable.total_candidates; badgeHtml = badge('stopped'); primary = btn('continue', 'play', `Continue (${resumable.remaining_candidates} remaining)`, `data-run="${resumable.id}"`); }
-    else if (unscreened) { line = `${plural(unscreened, 'candidate is', 'candidates are')} ready to screen.`; primary = btn('screen-unscreened', 'play', `Screen unscreened (${unscreened})`, 'id="screen-btn"'); }
-    else if (fetching) { line = 'Fetching resumes from the sheet’s links…'; bar = fp.done / fp.total; badgeHtml = badge('fetching'); }
-    else if (pass2) { line = 'Re-screening shortlisted candidates with their resumes…'; bar = p2.done / p2.total; badgeHtml = badge('running'); }
-    else if (roster && fs.shortlisted_waiting) { line = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} a resume.`; primary = btn('fetch-resumes', 'filedown', `Fetch resumes for ${fs.shortlisted_waiting} shortlisted`); }
-    else if (outdated) { line = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; primary = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
-    else if (roster && fs.failed) { line = `${plural(fs.failed, 'resume link')} failed. Those candidates are in manual review.`; primary = btn('retry-failed', 'rotate', `Retry failed (${fs.failed})`); }
-    else if (has) { line = 'All candidates are screened and ranked.'; }
-    else { line = 'Upload the candidate roster to start.'; primary = btn('step', 'upload', 'Upload candidates', 'data-n="2"'); }
-    const secondary = roster && fs.failed && !primary.includes('retry-failed') && !fetching && !pass2 ? `<button class="btn btn-ghost btn-sm" type="button" data-act="retry-failed">${icon('rotate', 'ic-sm')}Retry failed (${fs.failed})</button>` : '';
-    const dot = (st) => (st === 'done' ? icon('check') : st === 'active' ? icon('loader', 'spin') : st === 'halt' ? icon('square') : '');
-    return `<section class="card pipe" aria-live="polite">
-      <div class="pipe-top">
-        <ol class="pipe-steps">${steps.map(([st, l, sub]) => `<li class="pstep ${st}"><span class="dot">${dot(st)}</span><span><b>${l}</b><small class="num">${esc(sub)}</small></span></li>`).join('')}</ol>
-        ${primary ? `<div class="pipe-act">${primary}</div>` : ''}
-      </div>
+    let ic = 'info', tone = '', text = '', action = '', bar = null;
+    if (phase === 'uploading') { ic = 'loader'; text = 'Uploading candidates and matching documents… Screening starts automatically.'; }
+    else if (phase === 'error') { ic = 'warn'; tone = 'danger'; text = `Upload failed. ${UI.uploadError[p.id]}`; action = btn('back-to-upload', 'back', 'Back to upload'); }
+    else if (active) { ic = 'loader'; text = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening candidates… ${run.processed_count} of ${run.total_candidates} done`; bar = run.processed_count / run.total_candidates; action = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
+    else if (fetching) { ic = 'loader'; text = `Fetching resumes… ${fp.done} of ${fp.total}`; bar = fp.done / fp.total; }
+    else if (pass2) { ic = 'loader'; text = `Re-screening shortlisted candidates with their resumes… ${p2.done} of ${p2.total}`; bar = p2.done / p2.total; }
+    else if (resumable) { ic = 'square'; tone = 'warning'; text = `Screening stopped at ${resumable.processed_count} of ${resumable.total_candidates}. The rest keep their previous result.`; action = btn('continue', 'play', `Continue (${resumable.remaining_candidates} remaining)`, `data-run="${resumable.id}"`); }
+    else if (unscreened) { ic = 'play'; text = `${plural(unscreened, 'candidate is', 'candidates are')} not screened yet.`; action = btn('screen-unscreened', 'play', `Screen unscreened (${unscreened})`, 'id="screen-btn"'); }
+    else if (fs.shortlisted_waiting) { ic = 'filedown'; text = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} their resume. Fetching re-screens them with it.`; action = btn('fetch-resumes', 'filedown', `Fetch resumes (${fs.shortlisted_waiting})`); }
+    else if (outdated) { ic = 'warn'; tone = 'warning'; text = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; action = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
+    else if (fs.failed) { ic = 'warn'; tone = 'warning'; text = `${plural(fs.failed, 'resume link')} failed. Those candidates are in manual review.`; action = `<button class="btn btn-secondary" type="button" data-act="retry-failed">${icon('rotate')}Retry failed (${fs.failed})</button>`; }
+    const errs = `${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}`;
+    if (!text) return errs;
+    return `<section class="card actbar ${tone ? `actbar-${tone}` : ''}" aria-live="polite">
+      <div class="actbar-row"><span class="actbar-ic">${icon(ic, ic === 'loader' ? 'spin' : '')}</span>
+        <p class="actbar-text">${esc(text)} <button class="btn-link" type="button" data-act="help" data-topic="screening">How this works</button></p>
+        ${bar != null ? `<span class="small strong num">${Math.round(bar * 100)}%</span>` : ''}${action}</div>
       ${bar != null ? `<div class="bar"><span style="width:${Math.round(bar * 100)}%"></span></div>` : ''}
-      ${roster && has ? `<div class="sum-chips"><span class="badge tone-success">${fs.fetched} fetched</span><span class="badge tone-neutral">${fs.pending} not fetched</span>${fs.fetching ? `<span class="badge tone-info">${icon('loader', 'spin')}${fs.fetching} fetching</span>` : ''}${fs.failed ? `<span class="badge tone-danger">${fs.failed} failed</span>` : ''}${fs.no_link ? `<span class="badge tone-warning">${fs.no_link} no link</span>` : ''}</div>` : ''}
-      <div class="pipe-foot">${badgeHtml}<span class="small fg">${esc(line)}</span>${bar != null ? `<span class="small strong num">${Math.round(bar * 100)}%</span>` : ''}<button class="btn-link" type="button" data-act="help" data-topic="screening">How this works</button>${secondary}</div>
-      ${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}
-      ${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}
-    </section>`;
+    </section>${errs ? `<div class="stack" style="margin-top:12px">${errs}</div>` : ''}`;
   }
-  function scoped(p) { const f = tf(p); return p.candidates.filter((c) => f.run === 'all' || c.last_screening_run_id === f.run); }
   function viewOf(p) { return UI.viewPick[p.id] || (runActive(p) ? 'board' : 'table'); }
   const activeFilterCount = (f) => (f.resume !== 'all') + (f.min !== '') + (f.max !== '') + (f.run !== 'all') + (f.order != null) + (!!f.gov);
   function listCardHTML(p) {
@@ -1070,10 +1043,10 @@
       <li><b>Roster + resumes ZIP.</b> The sheet (for example a Google Form export) plus a ZIP of resumes. Each resume is matched to its row by the name, email or phone in the file name, and the sheet is checked against the resume.</li>
       <li>Re-uploading the same roster replaces the candidates already uploaded for this post.</li></ul>`],
     screening: ['How screening works', `<ul class="help-list">
-      <li><b>Pass 1 · sheet.</b> Every candidate gets the age-limit check first (rule-based, no AI). The other criteria are then checked by the AI against the sheet, and the resume when there is one.</li>
+      <li><b>First check.</b> Every candidate gets the age-limit check first (rule-based, no AI). The other criteria are then checked by the AI against the sheet, and the resume when there is one.</li>
       <li><b>Fetch resumes.</b> For a roster with resume links, resumes are downloaded only for eligible and needs-review candidates. A link that can’t be opened moves the candidate to manual review; you can retry it.</li>
-      <li><b>Pass 2 · resume.</b> Those candidates are screened again with their resume, and the sheet is checked against it.</li>
-      <li><b>Ranked.</b> Results are grouped (eligible, eligible with exception, needs review, not eligible) and ranked by suitability score within each group. Tags such as government experience never change the order.</li>
+      <li><b>Check with the resume.</b> Those candidates are screened again with their resume, and the sheet is checked against it.</li>
+      <li><b>The list.</b> Results are grouped (eligible, eligible with exception, needs review, not eligible) and ranked by suitability score within each group. Tags such as government experience never change the order.</li>
       <li><b>Stop and Continue.</b> Stop lets candidates already in progress finish; the rest keep their previous result. Continue screens only the candidates a stopped run never reached.</li>
       <li><b>Outdated results.</b> Editing the criteria marks existing results as outdated until they are re-screened. Changes to tolerance, thresholds and weights apply straight away and never need a re-screen.</li></ul>`],
     rules: ['How criteria and scoring work', `<ul class="help-list">
@@ -1112,7 +1085,7 @@
       refresh(p, 'run', 'list');
     }
     UI.fetchProg[p.id].active = false;
-    // Pass 2: the fetched candidates are screened again with their resume.
+    // The fetched candidates are screened again with their resume.
     const got = targets.filter((c) => c.resume_fetch_status === 'fetched' && p.candidates.includes(c));
     UI.pass2[p.id] = { active: got.length > 0, done: 0, total: got.length };
     refresh(p, 'run');
