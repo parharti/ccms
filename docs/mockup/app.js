@@ -776,9 +776,21 @@
   function refresh(p, ...names) {
     if (UI.route !== 'profile' || UI.pid !== p.id || stepOf(p) !== 3) return;
     const focusId = document.activeElement && document.activeElement.id;
-    [...new Set(names.map((n) => PARTS[n][0]))].forEach((id) => { const fn = Object.values(PARTS).find((x) => x[0] === id)[1]; const el = document.getElementById(id); if (el) el.innerHTML = fn(p); });
+    [...new Set(names.map((n) => PARTS[n][0]))].forEach((id) => { const fn = Object.values(PARTS).find((x) => x[0] === id)[1]; const el = document.getElementById(id); if (!el) return; if (id === 'pt-run') patchRun(el, fn(p)); else el.innerHTML = fn(p); });
     if (names.includes('listcard') || names.includes('list')) $$('#page .col-count .nf').forEach((el) => roll(el, Number(el.dataset.to), true));
     if (focusId && document.getElementById(focusId) && document.activeElement !== document.getElementById(focusId)) document.getElementById(focusId).focus();
+  }
+  // Update the action line in place while its layout stays the same, so the spinner keeps turning
+  // and the progress bar slides (rebuilding the HTML restarted both on every tick).
+  function patchRun(el, html) {
+    const tmp = document.createElement('div'); tmp.innerHTML = html;
+    const a = el.querySelector('.actbar'), b = tmp.querySelector('.actbar');
+    if (!a || !b || a.dataset.key !== b.dataset.key) { el.innerHTML = html; return; }
+    const sync = (sel, fn) => { const x = a.querySelector(sel), y = b.querySelector(sel); if (x && y) fn(x, y); };
+    sync('.actbar-text', (x, y) => { if (x.innerHTML !== y.innerHTML) x.innerHTML = y.innerHTML; });
+    sync('.actbar-pct', (x, y) => { if (x.textContent !== y.textContent) x.textContent = y.textContent; });
+    sync('.bar span', (x, y) => { x.style.width = y.style.width; });
+    sync('.actbar-act', (x, y) => { if (x.innerHTML !== y.innerHTML) x.innerHTML = y.innerHTML; });
   }
   function fetchStatus(p) {
     const s = { pending: 0, fetching: 0, fetched: 0, failed: 0, no_link: 0, shortlisted_waiting: 0 };
@@ -820,10 +832,11 @@
     }
     const errs = `${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}`;
     if (!text) return errs;
-    return `<section class="card actbar ${tone ? `actbar-${tone}` : ''}" aria-live="polite">
+    const key = [ic, tone, bar != null, !!errs].join('|');
+    return `<section class="card actbar ${tone ? `actbar-${tone}` : ''}" data-key="${key}" aria-live="polite">
       <div class="actbar-row"><span class="actbar-ic">${icon(ic, ic === 'loader' ? 'spin' : '')}</span>
         <p class="actbar-text">${esc(text)} <button class="btn-link" type="button" data-act="help" data-topic="screening">How this works</button></p>
-        ${bar != null ? `<span class="small strong num">${Math.round(bar * 100)}%</span>` : ''}${action}</div>
+        ${bar != null ? `<span class="small strong num actbar-pct">${Math.round(bar * 100)}%</span>` : ''}<span class="actbar-act row">${action}</span></div>
       ${bar != null ? `<div class="bar"><span style="width:${Math.round(bar * 100)}%"></span></div>` : ''}
     </section>${errs ? `<div class="stack" style="margin-top:12px">${errs}</div>` : ''}`;
   }
