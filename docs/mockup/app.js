@@ -379,11 +379,6 @@
     if (!screened) return chip(`${c.not_evaluated} not screened`);
     return `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${c.eligible || 0}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${c.needs_review || 0}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${c.not_eligible || 0}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
   }
-  function reasonTag(c) {
-    if (c.review_tag) return tag(c.review_tag, c.review_note);
-    const why = c.evaluations.filter((e) => e.is_essential && e.result === 'needs_review').map((e) => CRIT_NAME[e.criterion_type]);
-    return `<span class="chip" style="height:22px;font-size:12px">Check: ${esc(why.join(', ') || 'details')}</span>`;
-  }
   function homeHTML() {
     const all = S.profiles.flatMap((p) => p.candidates);
     const c = countBy(all);
@@ -394,7 +389,6 @@
     const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
     const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
     const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 6);
-    const waiting = S.profiles.flatMap((p) => p.candidates.filter((c) => c.status === 'needs_review').map((c) => ({ c, p }))).sort((x, y) => (y.c.suitability_score ?? -1) - (x.c.suitability_score ?? -1));
     return `<div class="stack-lg">
       <div class="home-head"><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">Sunday, 22 November 2026</p></div>
       <div class="kpis">
@@ -421,12 +415,6 @@
             <span class="small muted num">${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` · <span class="fail">${r.failed_count} failed</span>` : ''} · ${r.started_at}</span>
             ${isActive(r) ? `<span class="mini-bar" style="width:100%"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : ''}
           </button></li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
-        </section>
-        <section class="card">
-          <div class="card-head"><h3 class="card-title">${icon('warn', 'review')}Waiting for manual review</h3>${waiting.length ? `<button class="btn-link" type="button" data-act="kpi" data-k="needs_review">View all ${icon('arrow', 'ic-sm')}</button>` : ''}</div>
-          ${waiting.length ? `<ul class="wlist">${waiting.slice(0, 5).map(({ c, p }) => `<li><button class="wrow" type="button" data-act="open-cand-in" data-pid="${p.id}" data-cid="${c.id}">
-            <span class="wrow-main"><b>${esc(c.name)}</b><small>${esc(p.title)}</small><span class="wrow-tag">${reasonTag(c)}</span></span>
-            <span class="act-cta">Review${icon('arrow', 'ic-sm')}</span></button></li>`).join('')}</ul>` : `<div class="empty"><div class="empty-ic">${icon('ok')}</div><p class="small muted">Nobody is waiting for manual review.</p></div>`}
         </section>
         </div>
       </div>
