@@ -818,6 +818,7 @@
       ${bar != null ? `<div class="bar"><span style="width:${Math.round(bar * 100)}%"></span></div>` : ''}
     </section>${errs ? `<div class="stack" style="margin-top:12px">${errs}</div>` : ''}`;
   }
+  function scoped(p) { const f = tf(p); return p.candidates.filter((c) => f.run === 'all' || c.last_screening_run_id === f.run); }
   function viewOf(p) { return UI.viewPick[p.id] || (runActive(p) ? 'board' : 'table'); }
   const activeFilterCount = (f) => (f.resume !== 'all') + (f.min !== '') + (f.max !== '') + (f.run !== 'all') + (f.order != null) + (!!f.gov);
   function listCardHTML(p) {
