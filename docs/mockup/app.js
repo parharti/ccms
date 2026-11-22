@@ -107,7 +107,7 @@
       tf: {}, rf: { status: undefined, ranked: null, gov: false, run: 'all' },
       crit: { adding: false, editing: null, draft: null, newc: null }, rules: {}, rulesSaved: {},
       override: { open: false, status: 'eligible', reason: '' }, screenError: null, tmpl: null,
-      jdResult: null, jdError: null, jdBusy: false, jdNames: [], rulesDirty: {}, viewPick: {}, pass2: {}, fetchProg: {}, filtersOpen: false, advOpen: false, loginError: null, freshCandidate: false, fetchError: {},
+      jdResult: null, jdError: null, jdBusy: false, jdNames: [], autoFetchTried: {}, rulesDirty: {}, viewPick: {}, pass2: {}, fetchProg: {}, filtersOpen: false, advOpen: false, loginError: null, freshCandidate: false, fetchError: {},
     };
     const first = M.rankCandidates(p2.candidates).find((c) => c.status === 'eligible' && c.gov_tag) || p2.candidates[0];
     UI.cid = first.id;
@@ -281,7 +281,7 @@
     const nav = r === 'home' ? 'home' : r === 'settings' ? null : 'profiles';
     $$('.nav-pill[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const n = $('#nav'); if (n) n.classList.toggle('scrolled', window.scrollY > 24);
-    if (entering && r === 'profile') UI.prompted[UI.pid] = false;
+    if (entering && r === 'profile') { UI.prompted[UI.pid] = false; UI.autoFetchTried[UI.pid] = false; }
     if (entering && r === 'candidate') { UI.freshCandidate = true; UI.screenError = null; UI.ctab = 'overview'; UI.genDone = false; }
     renderPage();
     if (entering) window.scrollTo(0, 0);
@@ -308,6 +308,8 @@
       if (p && stepOf(p) === 3) {
         const outdated = p.candidates.filter((c) => c.results_outdated).length;
         if (outdated > 0 && !runActive(p) && !UI.prompted[p.id] && UI.uploadPhase[p.id] !== 'uploading') { UI.prompted[p.id] = true; later(() => openRescreen(p, {}), 250); }
+        const busyFetch = (UI.fetchProg[p.id] && UI.fetchProg[p.id].active) || (UI.pass2[p.id] && UI.pass2[p.id].active);
+        if (fetchStatus(p).shortlisted_waiting && !runActive(p) && !busyFetch && !p.runs.some((r) => r.remaining_candidates) && !UI.autoFetchTried[p.id]) { UI.autoFetchTried[p.id] = true; later(() => fetchResumes(p, false, { auto: true }), 400); }
       }
     }
     if (UI.route === 'candidate') {
@@ -802,13 +804,13 @@
     if (phase === 'uploading') { ic = 'loader'; text = 'Uploading candidates and matching documents… Screening starts automatically.'; }
     else if (phase === 'error') { ic = 'warn'; tone = 'danger'; text = `Upload failed. ${UI.uploadError[p.id]}`; action = btn('back-to-upload', 'back', 'Back to upload'); }
     else if (active) { ic = 'loader'; text = run.status === 'stopping' ? 'Stopping. Candidates already in progress finish first.' : `Screening candidates… ${run.processed_count} of ${run.total_candidates} done`; bar = run.processed_count / run.total_candidates; action = `<button class="btn btn-danger" type="button" data-act="stop" ${run.status === 'stopping' ? 'disabled' : ''} title="Stop screening. Candidates not yet started keep their previous result.">${icon('square')}${run.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>`; }
-    else if (fetching) { ic = 'loader'; text = `Fetching resumes… ${fp.done} of ${fp.total}`; bar = fp.done / fp.total; }
-    else if (pass2) { ic = 'loader'; text = `Re-screening shortlisted candidates with their resumes… ${p2.done} of ${p2.total}`; bar = p2.done / p2.total; }
+    else if (fetching) { ic = 'loader'; text = `Finishing screening: checking resumes of shortlisted candidates… ${fp.done} of ${fp.total}`; bar = fp.done / fp.total; }
+    else if (pass2) { ic = 'loader'; text = `Finishing screening: checking resumes of shortlisted candidates… ${p2.done} of ${p2.total}`; bar = p2.done / p2.total; }
     else if (resumable) { ic = 'square'; tone = 'warning'; text = `Screening stopped at ${resumable.processed_count} of ${resumable.total_candidates}. The rest keep their previous result.`; action = btn('continue', 'play', `Continue (${resumable.remaining_candidates} remaining)`, `data-run="${resumable.id}"`); }
     else if (unscreened) { ic = 'play'; text = `${plural(unscreened, 'candidate is', 'candidates are')} not screened yet.`; action = btn('screen-unscreened', 'play', `Screen unscreened (${unscreened})`, 'id="screen-btn"'); }
-    else if (fs.shortlisted_waiting) { ic = 'filedown'; text = `${plural(fs.shortlisted_waiting, 'shortlisted candidate needs', 'shortlisted candidates need')} their resume. Fetching re-screens them with it.`; action = btn('fetch-resumes', 'filedown', `Fetch resumes (${fs.shortlisted_waiting})`); }
+    else if (fs.shortlisted_waiting) { ic = 'loader'; text = 'Finishing screening: checking resumes of shortlisted candidates…'; }
     else if (outdated) { ic = 'warn'; tone = 'warning'; text = `${plural(outdated, 'result')} ${outdated === 1 ? 'was' : 'were'} produced before the criteria were last edited.`; action = btn('open-rescreen', 'rotate', `Re-screen outdated (${outdated})`); }
-    else if (fs.failed) { ic = 'warn'; tone = 'warning'; text = `${plural(fs.failed, 'resume link')} failed. Those candidates are in manual review.`; action = `<button class="btn btn-secondary" type="button" data-act="retry-failed">${icon('rotate')}Retry failed (${fs.failed})</button>`; }
+
     const errs = `${UI.screeningError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.screeningError[p.id])}</span></div>` : ''}${UI.fetchError[p.id] ? `<div class="note note-danger">${icon('warn')}<span>${esc(UI.fetchError[p.id])}</span></div>` : ''}`;
     if (!text) return errs;
     return `<section class="card actbar ${tone ? `actbar-${tone}` : ''}" aria-live="polite">
@@ -986,7 +988,7 @@
       else if (run.status === 'stopping') { run.status = 'stopped'; run.remaining_candidates = run.queue.length; }
       onProgress(p, run, c);
       if (run.status === 'running') tick(p, run);
-      if (run.status === 'completed') toast('Screening finished', `${run.processed_count} of ${run.total_candidates} candidates processed.`);
+      if (run.status === 'completed') { if (fetchStatus(p).shortlisted_waiting) fetchResumes(p, false, { auto: true }); else toast('Screening finished', `${run.processed_count} of ${run.total_candidates} candidates processed.`); }
       if (run.status === 'stopped') toast('Screening stopped', `${run.processed_count} of ${run.total_candidates} processed. ${run.remaining_candidates} remaining.`, 'warning');
     }, run.processed_count === 0 ? 900 : 360 + Math.random() * 480);
   }
@@ -1019,6 +1021,7 @@
     return `${item('step', 'upload', has ? 'Upload more' : 'Upload candidates', { extra: 'data-n="2"', disabled: busy })}
       ${item('add-candidate', 'userplus', 'Add candidate')}
       ${item('open-rescreen', 'rotate', 'Re-screen all', { disabled: busy || !has })}
+      ${fetchStatus(p).failed ? item('retry-failed', 'filedown', `Retry failed resume links (${fetchStatus(p).failed})`, { disabled: busy }) : ''}
       ${sel ? item('rescreen-these', 'rotate', `Re-screen these (${sc.length})`, { disabled: busy || !sc.length }) : ''}
       <div class="menu-sep" role="separator"></div>
       ${sel ? item('delete-these', 'trash', `Delete these (${sc.length})`, { danger: true, disabled: busy || !sc.length }) : ''}
@@ -1045,7 +1048,7 @@
       <li>Re-uploading the same roster replaces the candidates already uploaded for this post.</li></ul>`],
     screening: ['How screening works', `<ul class="help-list">
       <li><b>First check.</b> Every candidate gets the age-limit check first (rule-based, no AI). The other criteria are then checked by the AI against the sheet, and the resume when there is one.</li>
-      <li><b>Fetch resumes.</b> For a roster with resume links, resumes are downloaded only for eligible and needs-review candidates. A link that can’t be opened moves the candidate to manual review; you can retry it.</li>
+      <li><b>Resumes, automatically.</b> For a roster with resume links, resumes of eligible and needs-review candidates are downloaded and checked as part of the same screening. Nothing to press. A link that can’t be opened moves that candidate to manual review.</li>
       <li><b>Check with the resume.</b> Those candidates are screened again with their resume, and the sheet is checked against it.</li>
       <li><b>The list.</b> Results are grouped (eligible, eligible with exception, needs review, not eligible) and ranked by suitability score within each group. Tags such as government experience never change the order.</li>
       <li><b>Stop and Continue.</b> Stop lets candidates already in progress finish; the rest keep their previous result. Continue screens only the candidates a stopped run never reached.</li>
@@ -1069,7 +1072,7 @@
     openOverlay(`${modalHead(title, 'info')}<div class="modal-body">${body}</div><div class="modal-foot"><button class="btn btn-primary" type="button" data-act="close-overlay" autofocus>Got it</button></div>`);
   }
 
-  async function fetchResumes(p, retry) {
+  async function fetchResumes(p, retry, opts = {}) {
     if (UI.errors) { UI.fetchError[p.id] = 'Resume fetching is not available right now. Try again in a few minutes.'; refresh(p, 'run'); return; }
     UI.fetchError[p.id] = null;
     const targets = p.candidates.filter((c) => (retry ? c.resume_fetch_status === 'failed' : c.resume_fetch_status === 'pending' && (c.status === 'eligible' || c.status === 'needs_review')));
@@ -1099,7 +1102,8 @@
     UI.pass2[p.id].active = false;
     refresh(p, 'run', 'list');
     const failed = targets.length - got.length;
-    toast('Resumes fetched', `${got.length} re-screened with their resume${failed ? `. ${failed} failed and moved to manual review` : ''}.`, failed ? 'warning' : 'success');
+    if (opts.auto) toast('Screening finished', `${p.candidates.length - (countBy(p.candidates).not_evaluated || 0)} candidates ranked${failed ? `. ${plural(failed, 'resume link')} couldn’t be opened; ${failed === 1 ? 'that candidate is' : 'those candidates are'} in manual review` : ''}.`, failed ? 'warning' : 'success');
+    else toast('Resume links retried', `${got.length} retrieved${failed ? `, ${failed} still failing` : ''}.`, failed ? 'warning' : 'success');
   }
 
   /* ======================================================================
