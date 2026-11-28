@@ -587,23 +587,8 @@
         ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
       </section>
       <aside class="card side-card sum-card" aria-label="Summary">
-        <h3 class="card-title">Summary</h3>
-        <dl class="sum-list">
-          <div><dt>${icon('calendar', 'ic-sm')}Age range</dt><dd>${p.base_age_min != null ? `${p.base_age_min}–${p.base_age_max} years` : '—'}${p.age_relaxation_rules.length ? `<small>Relaxation: ${p.age_relaxation_rules.map((r) => `${r.category} +${r.years}`).join(', ')}</small>` : ''}</dd></div>
-          <div><dt>${icon('shield', 'ic-sm')}Must-have</dt><dd>${must} of ${plural(p.criteria.length, 'criterion', 'criteria')}<small>Failing one means not eligible</small></dd></div>
-          <div><dt>${icon('sliders', 'ic-sm')}Scoring rules</dt><dd>${p.experience_tolerance_years}-year tolerance · ${p.exception_skills_threshold}% for “strong”<small class="num">${marks.map(([n, w]) => `${esc(n)} ${w}`).join(' · ')}</small></dd></div>
-        </dl>
-        <button class="btn btn-secondary btn-sm" type="button" data-act="rules-toggle" aria-expanded="${!!UI.advOpen}" aria-controls="adv-rules">${icon(UI.advOpen ? 'x' : 'edit', 'ic-sm')}${UI.advOpen ? 'Close rules' : 'Edit rules'}</button>
-        ${UI.advOpen ? `<div class="adv-inline stack" id="adv-rules">
-          ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
-          ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance and at least this skills match → tagged “Strong candidate, with exception”.')}
-          <div class="stack" style="gap:8px">
-            <div class="row-between"><p class="small strong">Scoring marks</p>${rulesTotalHTML(d)}</div>
-            <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
-            <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
-          </div>
-          <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Rank results by suitability score by default</label>
-        </div>` : ''}
+        <h3 class="card-title">Ready to confirm?</h3>
+        <p class="small muted">${must} must-have ${must === 1 ? 'criterion' : 'criteria'} · ${p.exception_skills_threshold}% for “strong”</p>
         ${confirmBarHTML(p)}
       </aside>
     </div>`;
