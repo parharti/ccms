@@ -383,41 +383,30 @@
   }
   // Home: every number sits next to the post it belongs to. No totals across posts.
   const lastActivity = (p) => Math.max(0, ...p.runs.map((r) => r.t || 0), p.criteriaEditedAt ? 1 : 0);
-  function nextStep(p) {
+  // One plain status line per post. Only amber (needs review) and blue (screening) use colour.
+  function homeStatus(p) {
     const c = countBy(p.candidates);
     const active = p.runs.find(isActive);
-    const stopped = p.runs.find((r) => r.status === 'stopped' && r.remaining_candidates);
-    if (active) return { k: 'view', label: 'View progress', plain: true };
-    if (!p.criteriaConfirmed) return { k: 'confirm', label: 'Confirm criteria', plain: true };
-    if (c.needs_review) return { k: 'review', label: `Review ${c.needs_review}`, plain: true };
-    if (stopped) return { k: 'resume', label: 'Resume', run: stopped.id };
-    if (!p.candidates.length) return { k: 'add', label: 'Add candidates', plain: true };
-    if (c.not_evaluated) return { k: 'start', label: 'Start screening' };
-    return { k: 'view', label: 'View results', plain: true };
+    const nf = (n) => `<span class="nf" data-to="${n}">${n}</span>`;
+    if (active) return { k: 'view', html: `<span class="hs hs-info">${icon('loader', 'spin ic-xs')}Screening ${active.processed_count}/${active.total_candidates}</span>` };
+    if (!p.criteriaConfirmed) return { k: 'confirm', html: '<span class="hs">Confirm criteria</span>' };
+    if (!p.candidates.length) return { k: 'add', html: '<span class="hs">No candidates yet</span>' };
+    if (c.needs_review) return { k: 'review', html: `<span class="hs hs-warn num">${nf(c.needs_review)} ${c.needs_review === 1 ? 'needs' : 'need'} review</span>` };
+    if (c.not_evaluated) return { k: 'view', html: `<span class="hs num">${nf(c.not_evaluated)} not screened</span>` };
+    return { k: 'view', html: `<span class="hs hs-ok num">${nf(c.eligible || 0)} eligible</span>` };
   }
   function homeRowHTML(p) {
-    const c = countBy(p.candidates);
-    const active = p.runs.find(isActive);
-    const ns = nextStep(p);
-    const nf = (n) => `<span class="nf" data-to="${n}">${n}</span>`;
-    let state;
-    if (active) state = `<span class="state-chip tone-info">${icon('loader', 'spin ic-xs')}Screening ${active.processed_count}/${active.total_candidates}</span>`;
-    else if (!p.candidates.length) state = `<span class="muted small">${p.criteriaConfirmed ? 'No candidates yet' : 'Criteria not confirmed'}</span>`;
-    else if (c.not_evaluated === p.candidates.length) state = `<span class="muted small num">${nf(c.not_evaluated)} not screened</span>`;
-    else state = `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${nf(c.eligible || 0)}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${nf(c.needs_review || 0)}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${nf(c.not_eligible || 0)}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
-    const btn = ns.plain
-      ? `<button class="btn ${ns.k === 'review' || ns.k === 'confirm' ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-act="home-cta" data-cta="${ns.k}" data-pid="${p.id}">${ns.label}</button>`
-      : `<button class="btn btn-primary btn-sm" type="button" data-act="home-cta" data-cta="${ns.k}" data-pid="${p.id}"${ns.run ? ` data-run="${ns.run}"` : ''}>${icon('play', 'ic-sm')}${ns.label}</button>`;
-    return `<li class="hrow">
-      <button class="hrow-main" type="button" data-act="open-profile" data-pid="${p.id}"><b>${esc(p.title)}</b><small>${p.candidates.length ? plural(p.candidates.length, 'candidate') : esc(p.method_of_recruitment || 'Job profile')}</small></button>
-      <div class="hrow-res">${p.candidates.length ? `<span class="hrow-bar">${distBar(p, true)}</span>` : ''}<span class="hrow-nums">${state}</span></div>
-      <div class="hrow-cta">${btn}</div></li>`;
+    const st = homeStatus(p);
+    return `<li><button class="hrow" type="button" data-act="home-cta" data-cta="${st.k}" data-pid="${p.id}">
+      <span class="hrow-main"><b>${esc(p.title)}</b><small>${p.candidates.length ? plural(p.candidates.length, 'candidate') : esc(p.method_of_recruitment || 'Job profile')}</small></span>
+      <span class="hrow-res">${p.candidates.length ? `<span class="hrow-bar">${distBar(p, true)}</span>` : ''}</span>
+      <span class="hrow-cta">${st.html}${icon('chev', 'muted')}</span></button></li>`;
   }
   function homeHTML() {
     const hour = new Date().getHours();
     const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const head = `<div class="home-head"><div><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">${today}</p></div><button class="btn btn-primary" type="button" data-act="open-jd">${icon('plus', 'ic-sm')}Upload JD</button></div>`;
+    const head = `<div class="home-head"><div><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">${today}</p></div></div>`;
     if (!S.profiles.length) {
       return `<div class="stack-lg">${head}<section class="card empty home-empty"><div class="empty-ic">${icon('file')}</div><p class="strong">Upload your first JD</p><p class="small muted">We read the job description and set up the criteria for you.</p><button class="btn btn-primary" type="button" data-act="open-jd">${icon('upload', 'ic-sm')}Upload JD</button></section></div>`;
     }
@@ -425,21 +414,17 @@
     const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 5);
     return `<div class="stack-lg">
       ${head}
-      <div class="home-grid">
-        <section class="card">
-          <div class="card-head"><h3 class="card-title">${icon('briefcase')}Job profiles</h3></div>
-          <ul class="plist">${list.map(homeRowHTML).join('')}</ul>
-          <div class="home-foot"><a class="btn-link" href="#profiles">View all job profiles ${icon('arrow', 'ic-sm')}</a></div>
-        </section>
-        <section class="card" style="min-width:0">
-          <div class="card-head"><h3 class="card-title">${icon('play')}Screening activity</h3></div>
-          ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li class="arow-wrap"><button class="arow" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
-            <span class="row-between" style="flex-wrap:nowrap"><b>${esc(p.title)}</b>${badge(r.status)}</span>
-            <span class="small muted num">${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` · <span class="fail">${r.failed_count} failed</span>` : ''} · ${r.started_at}</span>
-            ${isActive(r) ? `<span class="mini-bar" style="width:100%"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : ''}
-          </button>${r.status === 'stopped' && r.remaining_candidates ? `<div class="arow-act"><button class="btn btn-secondary btn-sm" type="button" data-act="home-cta" data-cta="resume" data-pid="${p.id}" data-run="${r.id}">${icon('play', 'ic-sm')}Resume</button></div>` : ''}</li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
-        </section>
-      </div>
+      <section class="card">
+        <div class="card-head"><h3 class="card-title">${icon('briefcase')}Job profiles</h3></div>
+        <ul class="plist">${list.map(homeRowHTML).join('')}</ul>
+        <div class="home-foot"><a class="btn-link" href="#profiles">View all job profiles ${icon('arrow', 'ic-sm')}</a></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3 class="card-title">${icon('play')}Recent activity</h3></div>
+        ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li class="xrow">
+          <button class="xrow-main" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3"><b>${esc(p.title)}</b>${badge(r.status)}<span class="small muted num">${r.processed_count}/${r.total_candidates} · ${r.started_at}</span></button>
+          ${r.status === 'stopped' && r.remaining_candidates ? `<button class="btn btn-secondary btn-sm" type="button" data-act="home-cta" data-cta="resume" data-pid="${p.id}" data-run="${r.id}">${icon('play', 'ic-sm')}Resume</button>` : ''}</li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
+      </section>
     </div>`;
   }
 
