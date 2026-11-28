@@ -381,44 +381,64 @@
     if (!screened) return chip(`${c.not_evaluated} not screened`);
     return `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${c.eligible || 0}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${c.needs_review || 0}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${c.not_eligible || 0}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
   }
+  // Home: every number sits next to the post it belongs to. No totals across posts.
+  const lastActivity = (p) => Math.max(0, ...p.runs.map((r) => r.t || 0), p.criteriaEditedAt ? 1 : 0);
+  function nextStep(p) {
+    const c = countBy(p.candidates);
+    const active = p.runs.find(isActive);
+    const stopped = p.runs.find((r) => r.status === 'stopped' && r.remaining_candidates);
+    if (active) return { k: 'view', label: 'View progress', plain: true };
+    if (!p.criteriaConfirmed) return { k: 'confirm', label: 'Confirm criteria', plain: true };
+    if (c.needs_review) return { k: 'review', label: `Review ${c.needs_review}`, plain: true };
+    if (stopped) return { k: 'resume', label: 'Resume', run: stopped.id };
+    if (!p.candidates.length) return { k: 'add', label: 'Add candidates', plain: true };
+    if (c.not_evaluated) return { k: 'start', label: 'Start screening' };
+    return { k: 'view', label: 'View results', plain: true };
+  }
+  function homeRowHTML(p) {
+    const c = countBy(p.candidates);
+    const active = p.runs.find(isActive);
+    const ns = nextStep(p);
+    const nf = (n) => `<span class="nf" data-to="${n}">${n}</span>`;
+    let state;
+    if (active) state = `<span class="state-chip tone-info">${icon('loader', 'spin ic-xs')}Screening ${active.processed_count}/${active.total_candidates}</span>`;
+    else if (!p.candidates.length) state = `<span class="muted small">${p.criteriaConfirmed ? 'No candidates yet' : 'Criteria not confirmed'}</span>`;
+    else if (c.not_evaluated === p.candidates.length) state = `<span class="muted small num">${nf(c.not_evaluated)} not screened</span>`;
+    else state = `<span class="counts num"><span class="pass" title="Eligible">${icon('ok', 'ic-xs')}${nf(c.eligible || 0)}</span><span class="review" title="Needs manual review">${icon('warn', 'ic-xs')}${nf(c.needs_review || 0)}</span><span class="fail" title="Not eligible">${icon('no', 'ic-xs')}${nf(c.not_eligible || 0)}</span>${c.not_evaluated ? `<span class="muted">· ${c.not_evaluated} not screened</span>` : ''}</span>`;
+    const btn = ns.plain
+      ? `<button class="btn ${ns.k === 'review' || ns.k === 'confirm' ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-act="home-cta" data-cta="${ns.k}" data-pid="${p.id}">${ns.label}</button>`
+      : `<button class="btn btn-primary btn-sm" type="button" data-act="home-cta" data-cta="${ns.k}" data-pid="${p.id}"${ns.run ? ` data-run="${ns.run}"` : ''}>${icon('play', 'ic-sm')}${ns.label}</button>`;
+    return `<li class="hrow">
+      <button class="hrow-main" type="button" data-act="open-profile" data-pid="${p.id}"><b>${esc(p.title)}</b><small>${p.candidates.length ? plural(p.candidates.length, 'candidate') : esc(p.method_of_recruitment || 'Job profile')}</small></button>
+      <div class="hrow-res">${p.candidates.length ? `<span class="hrow-bar">${distBar(p, true)}</span>` : ''}<span class="hrow-nums">${state}</span></div>
+      <div class="hrow-cta">${btn}</div></li>`;
+  }
   function homeHTML() {
-    const all = S.profiles.flatMap((p) => p.candidates);
-    const c = countBy(all);
-    const screened = (c.eligible || 0) + (c.needs_review || 0) + (c.not_eligible || 0);
-    const pct = (n) => (screened ? `${Math.round((100 * n) / screened)}%` : '—');
     const hour = new Date().getHours();
     const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    const where = (s) => { const t = kpiTarget(s); return t.length === 1 ? `In ${esc(t[0][0].title)} →` : t.length ? `Most in ${esc(t[0][0].title)} →` : 'None yet'; };
-    const kpi = (k, ic, cls, label, n, sub) => `<button class="kpi kpi-btn" type="button" data-act="kpi" data-k="${k}"><span class="kpi-label">${icon(ic, cls)}${label}</span><span class="kpi-value"><span class="nf" data-to="${n}">${n}</span></span><span class="kpi-sub">${sub}</span></button>`;
-    const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 6);
+    const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const head = `<div class="home-head"><div><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">${today}</p></div><button class="btn btn-primary" type="button" data-act="open-jd">${icon('plus', 'ic-sm')}Upload JD</button></div>`;
+    if (!S.profiles.length) {
+      return `<div class="stack-lg">${head}<section class="card empty home-empty"><div class="empty-ic">${icon('file')}</div><p class="strong">Upload your first JD</p><p class="small muted">We read the job description and set up the criteria for you.</p><button class="btn btn-primary" type="button" data-act="open-jd">${icon('upload', 'ic-sm')}Upload JD</button></section></div>`;
+    }
+    const list = [...S.profiles].sort((a, b) => lastActivity(b) - lastActivity(a)).slice(0, 6);
+    const runs = S.profiles.flatMap((p) => p.runs.map((r) => ({ r, p }))).sort((a, b) => (isActive(b.r) - isActive(a.r)) || b.r.t - a.r.t).slice(0, 5);
     return `<div class="stack-lg">
-      <div class="home-head"><h2>${greet}, ${esc(displayName().split(' ')[0])}</h2><p class="muted">Sunday, 22 November 2026</p></div>
-      <div class="kpis">
-        ${kpi('profiles', 'briefcase', '', 'Job profiles', S.profiles.length, 'Open job profiles →')}
-        ${kpi('candidates', 'users', '', 'Candidates', all.length, `<span class="num">${c.not_evaluated || 0}</span> not screened yet`)}
-        ${kpi('eligible', 'ok', 'pass', 'Eligible', c.eligible || 0, `<span class="num">${pct(c.eligible || 0)}</span> of screened · ${where('eligible')}`)}
-        ${kpi('needs_review', 'warn', 'review', 'Needs review', c.needs_review || 0, where('needs_review'))}
-        ${kpi('not_eligible', 'no', 'fail', 'Not eligible', c.not_eligible || 0, `<span class="num">${pct(c.not_eligible || 0)}</span> of screened · ${where('not_eligible')}`)}
-      </div>
+      ${head}
       <div class="home-grid">
         <section class="card">
-          <div class="card-head"><h3 class="card-title">${icon('briefcase')}Job profiles</h3><a class="btn-link" href="#profiles">View all ${icon('arrow', 'ic-sm')}</a></div>
-          ${S.profiles.length ? `<ul class="plist">${S.profiles.map((p) => `<li><button class="prow" type="button" data-act="open-profile" data-pid="${p.id}">
-            <span class="prow-main"><b>${esc(p.title)}</b><small>${p.candidates.length ? plural(p.candidates.length, 'candidate') : esc(p.method_of_recruitment || 'Job profile')}</small></span>
-            <span class="prow-bar">${p.candidates.length ? distBar(p, true) : ''}</span>
-            <span class="prow-state">${profileState(p)}</span>
-            ${icon('chev', 'muted')}</button></li>`).join('')}</ul>` : `<div class="empty"><p class="strong">No job profiles yet</p><p class="small muted">Use Upload JD at the top to create the first one.</p></div>`}
+          <div class="card-head"><h3 class="card-title">${icon('briefcase')}Job profiles</h3></div>
+          <ul class="plist">${list.map(homeRowHTML).join('')}</ul>
+          <div class="home-foot"><a class="btn-link" href="#profiles">View all job profiles ${icon('arrow', 'ic-sm')}</a></div>
         </section>
-        <div class="stack" style="gap:20px;min-width:0">
-        <section class="card">
+        <section class="card" style="min-width:0">
           <div class="card-head"><h3 class="card-title">${icon('play')}Screening activity</h3></div>
-          ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li><button class="arow" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
+          ${runs.length ? `<ul class="alist">${runs.map(({ r, p }) => `<li class="arow-wrap"><button class="arow" type="button" data-act="open-profile" data-pid="${p.id}" data-step="3">
             <span class="row-between" style="flex-wrap:nowrap"><b>${esc(p.title)}</b>${badge(r.status)}</span>
             <span class="small muted num">${r.processed_count}/${r.total_candidates} processed${r.failed_count ? ` · <span class="fail">${r.failed_count} failed</span>` : ''} · ${r.started_at}</span>
             ${isActive(r) ? `<span class="mini-bar" style="width:100%"><span style="width:${Math.round((100 * r.processed_count) / Math.max(1, r.total_candidates))}%"></span></span>` : ''}
-          </button></li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
+          </button>${r.status === 'stopped' && r.remaining_candidates ? `<div class="arow-act"><button class="btn btn-secondary btn-sm" type="button" data-act="home-cta" data-cta="resume" data-pid="${p.id}" data-run="${r.id}">${icon('play', 'ic-sm')}Resume</button></div>` : ''}</li>`).join('')}</ul>` : `<div class="empty"><p class="small muted">No screening runs yet.</p></div>`}
         </section>
-        </div>
       </div>
     </div>`;
   }
@@ -1611,6 +1631,21 @@
       case 'filters-toggle': { const open = !UI.filtersOpen; closeMenus(!open); UI.filtersOpen = open; const fp = $('#filters-pop'); if (fp) { fp.hidden = !open; $('#filters-btn').setAttribute('aria-expanded', String(open)); if (open) { const f1 = $('select, input', fp); if (f1) f1.focus(); } } break; }
       case 'filters-clear': { const f = tf(p); Object.assign(f, { q: '', status: 'all', resume: 'all', order: null, run: 'all', min: '', max: '', gov: false }); refresh(p, 'listcard'); break; }
       case 'help': openHelp(el.dataset.topic); break;
+      case 'home-cta': {
+        const hp = prof(el.dataset.pid); UI.pid = hp.id; const k = el.dataset.cta;
+        const open = (step) => { UI.step[hp.id] = step; UI.crit = { adding: false, editing: null, draft: null, newc: null }; go('profile'); };
+        if (k === 'confirm') { open(1); break; }
+        if (k === 'add') { open(2); break; }
+        if (k === 'view') { open(3); break; }
+        if (k === 'review') { tf(hp).status = 'needs_review'; open(3); break; }
+        const sb = stateful(el, k === 'resume' ? 'Resuming…' : 'Starting…', k === 'resume' ? 'Resumed' : 'Started');
+        await wait(500);
+        if (UI.errors) { sb.restore(); toast('Could not start', 'Something went wrong. Please try again.', 'danger'); break; }
+        await sb.done();
+        open(3);
+        if (k === 'resume') continueRun(hp, el.dataset.run); else startScreening(hp, {});
+        break;
+      }
       case 'screen-unscreened': { const s = stateful(el, 'Starting…', 'Started'); await wait(500); if (UI.errors) { s.restore(); startScreening(p, {}); break; } await s.done(); startScreening(p, {}); break; }
       case 'stop': stopRun(p); break;
       case 'continue': { const pp = UI.rescreenScope && $('#overlay .modal') ? prof(UI.rescreenScope.pid) : p; continueRun(pp, el.dataset.run); break; }

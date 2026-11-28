@@ -782,6 +782,23 @@ body:has(.step-bar) .mock-bar { bottom: calc(76px + env(safe-area-inset-bottom, 
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .spin { animation: spin 1.6s linear infinite !important; }
 }
+.home-head > div { min-width: 0; }
+.hrow { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) 150px; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--border-soft); }
+.plist li:last-child.hrow { border-bottom: 0; }
+.hrow-main { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.hrow-main b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hrow-main small { display: block; font-size: 13px; color: var(--muted); }
+.hrow-main:hover b { text-decoration: underline; }
+.hrow-res { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hrow-bar { display: block; }
+.hrow-cta { display: flex; justify-content: flex-end; }
+.home-foot { padding: 12px 20px; border-top: 1px solid var(--border-soft); }
+.arow-wrap { border-bottom: 1px solid var(--border-soft); }
+.arow-wrap:last-child { border-bottom: 0; }
+.arow-wrap .arow { border-bottom: 0; }
+.arow-act { padding: 0 20px 14px; }
+.home-empty { padding: 48px 20px; gap: 8px; }
+@media (max-width: 720px) { .hrow { grid-template-columns: minmax(0, 1fr) auto; } .hrow-res { grid-column: 1 / -1; grid-row: 2; } }
 </style>
 
 <div id="root"></div>
