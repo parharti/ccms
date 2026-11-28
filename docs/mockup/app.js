@@ -601,6 +601,7 @@
           <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Rank results by suitability score by default</label>
         </div>
       </details>
+      <div class="step-pad" aria-hidden="true"></div>
       ${confirmBarHTML(p)}
     </div>`;
   }
