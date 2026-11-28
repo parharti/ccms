@@ -559,13 +559,15 @@
   const step1Dirty = (p) => !!(UI.crit.editing || UI.crit.adding || UI.rulesDirty[p.id]);
   // Bottom of the Summary card: Confirm criteria, or the single Save / Discard while anything is unsaved.
   function confirmBarHTML(p) {
+    const must = p.criteria.filter((x) => x.is_essential && !(x.type === 'skill' && x.required_match_percentage == null)).length;
     if (step1Dirty(p)) {
       const tot = rulesTotal(rulesDraft(p));
       const bad = UI.rulesDirty[p.id] && tot !== 100;
-      return `<div class="sum-foot dirty" id="confirm-bar"><p class="small strong">${bad ? `<span class="fail">Scoring marks add up to ${tot}. They must total 100.</span>` : 'You have unsaved changes.'}</p>
-        <div class="row" style="flex-wrap:nowrap"><button class="btn btn-ghost" type="button" data-act="step1-discard">Discard</button><button class="btn btn-primary" style="flex:1" type="button" data-act="step1-save" ${bad ? 'disabled' : ''}>${icon('save')}Save changes</button></div></div>`;
+      return `<div class="card step-bar dirty" id="confirm-bar"><p class="small strong">${bad ? `<span class="fail">Scoring marks add up to ${tot}. They must total 100.</span>` : 'You have unsaved changes.'}</p>
+        <div class="row" style="flex-wrap:nowrap"><button class="btn btn-ghost" type="button" data-act="step1-discard">Discard</button><button class="btn btn-primary" type="button" data-act="step1-save" ${bad ? 'disabled' : ''}>${icon('save')}Save changes</button></div></div>`;
     }
-    return `<div class="sum-foot" id="confirm-bar"><button class="btn btn-primary" style="width:100%" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button></div>`;
+    return `<div class="card step-bar" id="confirm-bar"><p class="small muted">${must} must-have ${must === 1 ? 'criterion' : 'criteria'} · ${p.exception_skills_threshold}% skills match counts as “strong”</p>
+      <button class="btn btn-primary" type="button" data-act="step" data-n="2" ${p.criteria.length ? '' : 'disabled'}>Confirm criteria${icon('arrow')}</button></div>`;
   }
   function step1HTML(p) {
     const d = rulesDraft(p);
@@ -576,7 +578,7 @@
       <input class="input input-sm num" type="number" min="0" max="100" value="${esc(idx == null ? d[key] : d.comps[idx].weight)}" ${idx == null ? `data-rule="${key}"` : `data-comp-w="${idx}"`} aria-label="${esc(name || 'Field')} marks">
       ${idx == null ? '<span style="width:32px"></span>' : `<button class="btn btn-ghost btn-icon btn-sm" style="width:32px" type="button" data-act="comp-remove" data-i="${idx}" aria-label="Remove ${esc(name)}">${icon('trash', 'ic-sm')}</button>`}</li>`;
     const marks = [['Skills', p.weight_skills], ['Desirable', p.weight_desirable], ...p.competencies.map((x) => [x.name.split(' ')[0].replace(/[^A-Za-z]/g, ''), x.weight])];
-    return `<div class="split">
+    return `<div class="stack" style="gap:20px">
       <section class="stack" style="min-width:0">
         <div class="row-between">
           <div><h3 class="sec-title">Criteria from the JD</h3><p class="small muted">Must-have criteria decide eligibility; the rest only rank. <button class="btn-link" type="button" data-act="help" data-topic="rules">How this works</button></p></div>
@@ -586,11 +588,20 @@
         ${p.criteria.map((cr) => (c.editing === cr.id ? `<div class="card card-pad editing">${critFormHTML(c.draft, cr.id)}</div>` : critViewHTML(cr))).join('')}
         ${p.criteria.length === 0 ? `<div class="card empty"><div class="empty-ic">${icon('file')}</div><p class="strong">No criteria yet</p><p class="small muted">Add one above.</p></div>` : ''}
       </section>
-      <aside class="card side-card sum-card" aria-label="Summary">
-        <h3 class="card-title">Ready to confirm?</h3>
-        <p class="small muted">${must} must-have ${must === 1 ? 'criterion' : 'criteria'} · ${p.exception_skills_threshold}% for “strong”</p>
-        ${confirmBarHTML(p)}
-      </aside>
+      <details class="card adv-card" id="adv-rules" ${UI.advOpen ? 'open' : ''}>
+        <summary><span class="adv-t">${icon('sliders')}<span><span class="strong">Advanced scoring rules</span><span class="small muted" style="display:block">${p.experience_tolerance_years}-year tolerance · ${p.exception_skills_threshold}% for “strong” · optional, the defaults work for most jobs</span></span></span><span class="adv-chev">${icon('chevdown')}</span></summary>
+        <div class="adv-body stack">
+          ${numField('tol', 'Experience tolerance (years)', 'Short of a must-have experience requirement by up to this much → needs review instead of rejected.', '0.5')}
+          ${numField('thr', 'Skills match for “strong candidate” (%)', 'Within the tolerance and at least this skills match → tagged “Strong candidate, with exception”.')}
+          <div class="stack" style="gap:8px">
+            <div class="row-between"><p class="small strong">Scoring marks</p>${rulesTotalHTML(d)}</div>
+            <ul class="marks">${markRow('Technical skills', 'wS')}${markRow('Desirable items', 'wD')}${d.comps.map((cp, i) => markRow(cp.name, null, i)).join('')}</ul>
+            <button class="btn-link" type="button" data-act="comp-add" style="align-self:flex-start">${icon('plus', 'ic-sm')}Add field</button>
+          </div>
+          <label class="check"><input type="checkbox" data-rule-check="rank" ${d.rank ? 'checked' : ''}>Rank results by suitability score by default</label>
+        </div>
+      </details>
+      ${confirmBarHTML(p)}
     </div>`;
   }
   function critViewHTML(cr) {
