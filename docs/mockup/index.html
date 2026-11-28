@@ -672,8 +672,8 @@ a.menu-item { text-decoration: none; }
 .drop { background: var(--surface); }
 .note-info { background: var(--surface); }
 /* Step 1 summary */
-.step-bar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; box-shadow: var(--shadow-lg); }
-.step-bar.dirty { border-color: var(--accent); }
+.step-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; margin-bottom: 72px; }
+.step-bar.dirty { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 4; border-color: var(--accent); box-shadow: var(--shadow-lg); margin-bottom: 0; }
 .step-bar > .btn, .step-bar .row { margin-left: auto; }
 .adv-card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; }
 .adv-card > summary::-webkit-details-marker { display: none; }
