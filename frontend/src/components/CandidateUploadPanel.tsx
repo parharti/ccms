@@ -1,329 +1,145 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { FileArchive, FileSpreadsheet, Upload, X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileArchive, FileSpreadsheet, Link2, Loader2, Upload, X } from 'lucide-react';
 import { useUploadCandidates, type UploadMode } from '../hooks/useCandidates';
 import { ApiError } from '../context/AuthContext';
 import type { CandidateUploadSummary } from '../types';
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+const fmtBytes = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const MODES: { value: UploadMode; title: string; description: string; needs: string; art: [React.ElementType, string][] }[] = [
+  { value: 'roster', title: 'Roster with resume links', description: 'Just the sheet. Resumes are fetched from its links automatically, for shortlisted candidates only.', needs: 'You add: the roster', art: [[FileSpreadsheet, 'Roster'], [Link2, 'Resume links']] },
+  { value: 'resumes', title: 'Resumes ZIP only', description: 'No sheet. Each resume is one candidate, and their details are read from it.', needs: 'You add: the resumes ZIP', art: [[FileArchive, 'Resumes ZIP']] },
+  { value: 'roster_resumes', title: 'Roster + resumes ZIP', description: 'The sheet plus a ZIP of resumes, matched to rows by name, email or phone.', needs: 'You add: roster + resumes ZIP', art: [[FileSpreadsheet, 'Roster'], [FileArchive, 'Resumes ZIP']] },
+];
+
+interface DropProps {
+  label: string; hint: string; icon: React.ElementType; accept: string;
+  file: File | null; onChange: (f: File | null) => void; disabled?: boolean;
 }
 
-interface FileSlotProps {
-  label: string;
-  hint: string;
-  icon: React.ElementType;
-  accept: string;
-  file: File | null;
-  onChange: (file: File | null) => void;
-  disabled?: boolean;
-}
-
-/**
- * One drag-and-drop / click-to-browse slot for a single required file.
- * Shows a clear empty state, a file chip with size + remove button once
- * a file is chosen, and a "drop here" highlight while dragging over it.
- */
-const FileSlot: React.FC<FileSlotProps> = ({ label, hint, icon: Icon, accept, file, onChange, disabled }) => {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
-
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      setIsDragOver(false);
-      if (disabled) return;
-      const dropped = e.dataTransfer.files?.[0];
-      if (dropped) onChange(dropped);
-    },
-    [disabled, onChange]
-  );
-
+/** One drag-and-drop / click-to-browse slot for a single required file. */
+const Drop: React.FC<DropProps> = ({ label, hint, icon: Icon, accept, file, onChange, disabled }) => {
+  const [drag, setDrag] = useState(false);
   if (file) {
     return (
-      <div className="border border-success/30 bg-success/5 rounded-lg p-4 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-lg bg-success/15 text-success flex items-center justify-center shrink-0">
-          <CheckCircle2 className="w-4.5 h-4.5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground truncate">{file.name}</p>
-          <p className="text-sm text-muted font-normal">{formatBytes(file.size)} · {label}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            onChange(null);
-            if (inputRef.current) inputRef.current.value = '';
-          }}
-          disabled={disabled}
-          className="text-sm font-semibold px-3 py-2 rounded-lg border border-border hover:bg-danger/10 text-foreground hover:text-danger flex items-center gap-1.5 shrink-0"
-          title="Remove file"
-        >
-          <X className="w-4 h-4" />
-          Remove
-        </button>
+      <div className="drop has">
+        <div className="slot-ic"><CheckCircle2 className="ic" /></div>
+        <strong>{file.name}</strong>
+        <span className="small muted">{fmtBytes(file.size)} · {label}</span>
+        <button className="btn btn-secondary btn-sm" type="button" title="Remove file" disabled={disabled} onClick={() => onChange(null)}><X className="ic ic-sm" />Remove</button>
       </div>
     );
   }
-
   return (
-    <label
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!disabled) setIsDragOver(true);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleDrop}
-      className={`border-2 border-dashed rounded-lg p-4 flex items-center gap-3 cursor-pointer transition-colors ${
-        isDragOver ? 'border-primary bg-primary/5' : 'border-border bg-accent/20 hover:border-primary/40'
-      } ${disabled ? 'opacity-50 pointer-events-none' : ''}`}
-    >
-      <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-        <Icon className="w-4.5 h-4.5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-foreground">{label}</p>
-        <p className="text-sm text-muted font-normal">{hint}</p>
-      </div>
-      <Upload className="w-4 h-4 text-muted shrink-0" />
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.files?.[0] || null)}
-        className="hidden"
-      />
+    <label className={`drop ${drag ? 'drag' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); if (!disabled) setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f && !disabled) onChange(f); }}>
+      <div className="slot-ic"><Icon className="ic" /></div>
+      <strong>{label}</strong>
+      <span className="small muted">{hint}</span>
+      <span className="slot-browse">Browse or drop here</span>
+      <input type="file" hidden accept={accept} disabled={disabled} onChange={(e) => { onChange(e.target.files?.[0] || null); e.target.value = ''; }} />
     </label>
   );
 };
 
-interface CandidateUploadPanelProps {
+interface Props {
   profileId?: string;
-  /** Overrides the upload button label (e.g. "Upload & Start Screening"). */
+  candidateCount: number;
   actionLabel?: string;
-  /** Called the moment the upload begins — lets the wizard switch screens immediately. */
+  onBack: () => void;
+  onSkip: () => void;
+  /** Called the moment the upload begins, so the page can switch to Results. */
   onUploadStart?: () => void;
-  /** Called after a successful upload — lets the wizard chain screening. */
+  /** Called after a successful upload, so the page can start screening. */
   onUploaded?: (summary: CandidateUploadSummary) => void;
-  /** Called when the upload fails — needed when the wizard has already navigated away. */
   onUploadError?: (message: string) => void;
 }
 
-const UPLOAD_MODES: { value: UploadMode; title: string; description: string }[] = [
-  {
-    value: 'roster',
-    title: 'Roster with resume links',
-    description:
-      'Only the sheet. Candidates are screened from their row first; resumes are then downloaded from the links in the sheet for shortlisted candidates.',
-  },
-  {
-    value: 'resumes',
-    title: 'Resumes ZIP only',
-    description:
-      'No roster. Each resume (PDF/Word, or one folder per candidate) is one candidate, and the resume is the whole truth: name, contact details and DOB are read from it and every resume is screened by Gemini.',
-  },
-  {
-    value: 'roster_resumes',
-    title: 'Roster + resumes ZIP',
-    description:
-      'The sheet (e.g. a Google Form export) plus a ZIP of resumes. Each resume is matched to its row by the name, email or phone in the file name, and the sheet is checked against the resume.',
-  },
-];
-
-export const CandidateUploadPanel: React.FC<CandidateUploadPanelProps> = ({
-  profileId,
-  actionLabel,
-  onUploadStart,
-  onUploaded,
-  onUploadError,
-}) => {
-  const uploadCandidates = useUploadCandidates(profileId);
+export const CandidateUploadPanel: React.FC<Props> = ({ profileId, candidateCount, actionLabel, onBack, onSkip, onUploadStart, onUploaded, onUploadError }) => {
+  const upload = useUploadCandidates(profileId);
   const [mode, setMode] = useState<UploadMode>('roster');
-  const [excelFile, setExcelFile] = useState<File | null>(null);
-  const [resumesZip, setResumesZip] = useState<File | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadSummary, setUploadSummary] = useState<{
-    total: number;
-    replaced: number;
-    complete: number;
-    incomplete: number;
-    missing: number;
-    resumesMatched: number | null;
-    unmatchedFiles: string[];
-  } | null>(null);
+  const [roster, setRoster] = useState<File | null>(null);
+  const [zip, setZip] = useState<File | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{ total: number; replaced: number; complete: number; incomplete: number; missing: number; matched: number | null; unmatched: string[] } | null>(null);
 
   const needsRoster = mode !== 'resumes';
   const needsZip = mode !== 'roster';
-  const canUpload = (!needsRoster || !!excelFile) && (!needsZip || !!resumesZip);
-  const missingLabel =
-    needsRoster && !excelFile && needsZip && !resumesZip
-      ? 'Add the roster and the resumes ZIP to continue'
-      : needsRoster && !excelFile
-        ? 'Add the roster to continue'
-        : 'Add the resumes ZIP to continue';
+  const can = (!needsRoster || !!roster) && (!needsZip || !!zip);
+  const missing = needsRoster && !roster && needsZip && !zip ? 'Add the roster and the resumes ZIP to continue' : needsRoster && !roster ? 'Add the roster to continue' : 'Add the resumes ZIP to continue';
+  const busy = upload.isPending;
 
-  const handleUpload = async () => {
-    if (!canUpload) return;
-    setUploadError(null);
-    setUploadSummary(null);
+  const go = async () => {
+    if (!can) return;
+    setError(null); setSummary(null);
     onUploadStart?.();
     try {
-      const result = await uploadCandidates.mutateAsync({
-        mode,
-        excelFile: needsRoster ? excelFile : null,
-        resumesZip: needsZip ? resumesZip : null,
-      });
-      setUploadSummary({
-        total: result.total_candidates_found,
-        replaced: result.replaced_candidates ?? 0,
-        complete: result.documents_complete,
-        incomplete: result.documents_incomplete,
-        missing: result.no_documents_found,
-        resumesMatched: result.resumes_matched ?? null,
-        unmatchedFiles: result.unmatched_files ?? [],
-      });
-      setExcelFile(null);
-      setResumesZip(null);
-      onUploaded?.(result);
+      const r = await upload.mutateAsync({ mode, excelFile: needsRoster ? roster : null, resumesZip: needsZip ? zip : null });
+      setSummary({ total: r.total_candidates_found, replaced: r.replaced_candidates ?? 0, complete: r.documents_complete, incomplete: r.documents_incomplete, missing: r.no_documents_found, matched: r.resumes_matched ?? null, unmatched: r.unmatched_files ?? [] });
+      setRoster(null); setZip(null);
+      onUploaded?.(r);
     } catch (err) {
       const message = err instanceof ApiError ? err.detail : 'Something went wrong uploading candidates. Please try again.';
-      setUploadError(message);
+      setError(message);
       onUploadError?.(message);
     }
   };
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <Upload className="w-4.5 h-4.5 text-primary" />
-        <h2 className="font-semibold text-base text-foreground">Upload candidates</h2>
-      </div>
-      <fieldset className="flex flex-col gap-2" disabled={uploadCandidates.isPending}>
-        <legend className="text-sm font-medium text-foreground mb-2">What are you uploading?</legend>
-        {UPLOAD_MODES.map((m) => (
-          <label
-            key={m.value}
-            className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-              mode === m.value ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
-            }`}
-          >
-            <input
-              type="radio"
-              name="upload-mode"
-              value={m.value}
-              checked={mode === m.value}
-              onChange={() => {
-                setMode(m.value);
-                setUploadError(null);
-              }}
-              className="mt-1 accent-[var(--color-primary)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-foreground">{m.title}</span>
-              <span className="block text-sm text-muted font-normal leading-relaxed">{m.description}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+    <div className="stack-lg">
+      <button className="back" type="button" onClick={onBack}><ArrowLeft className="ic ic-sm" />Back to criteria</button>
+      <section className="stack">
+        <div><h3 className="sec-title">What are you uploading?</h3><p className="small muted">Pick the option that matches the files you have.</p></div>
+        <fieldset className="opts" disabled={busy}>
+          <legend className="sr-only">What are you uploading?</legend>
+          {MODES.map((m) => {
+            const on = mode === m.value;
+            return (
+              <label key={m.value} className={`optc ${on ? 'on' : ''}`}>
+                <input type="radio" name="upload-mode" value={m.value} checked={on} onChange={() => { setMode(m.value); setError(null); }} />
+                <span className="tick" aria-hidden="true">{on && <CheckCircle2 className="ic" />}</span>
+                <span className="art" aria-hidden="true">{m.art.map(([Ic, l], i) => <React.Fragment key={l}>{i > 0 && <b>+</b>}<span title={l}><Ic className="ic" /></span></React.Fragment>)}</span>
+                <h3>{m.title}</h3><p>{m.description}</p><span className="needs">{m.needs}</span>
+              </label>
+            );
+          })}
+        </fieldset>
+      </section>
 
-      <div className="flex flex-col gap-3">
-        {needsRoster && (
-          <FileSlot
-            label="Candidate roster"
-            hint="The department's sheet or Google Form export · .xlsx, .xls or .csv"
-            icon={FileSpreadsheet}
-            accept=".xlsx,.xls,.csv,.txt"
-            file={excelFile}
-            onChange={setExcelFile}
-            disabled={uploadCandidates.isPending}
-          />
-        )}
-        {needsZip && (
-          <FileSlot
-            label="Resumes ZIP"
-            hint={
-              mode === 'resumes'
-                ? 'PDF or Word resumes, loose or one folder per candidate · .zip'
-                : 'Resumes named with the candidate’s name, email or phone · .zip'
-            }
-            icon={FileArchive}
-            accept=".zip"
-            file={resumesZip}
-            onChange={setResumesZip}
-            disabled={uploadCandidates.isPending}
-          />
-        )}
-      </div>
-
-      <button
-        onClick={handleUpload}
-        disabled={!canUpload || uploadCandidates.isPending}
-        className="bg-primary text-primary-foreground font-semibold text-sm px-5 py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
-      >
-        {uploadCandidates.isPending ? (
-          <>
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Uploading candidates…
-          </>
-        ) : (
-          <>
-            <Upload className="w-4 h-4" />
-            {canUpload ? (actionLabel ?? 'Upload candidates') : missingLabel}
-          </>
-        )}
-      </button>
-
-      {uploadError && (
-        <div className="p-3 bg-danger/10 border border-danger/20 text-danger rounded-lg flex items-start gap-2 text-sm font-medium">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{uploadError}</span>
+      <section className="stack">
+        <h3 className="sec-title">Add {needsRoster && needsZip ? 'the two files' : 'the file'}</h3>
+        <div className="drops">
+          {needsRoster && <Drop label="Candidate roster" hint="The department's sheet or Google Form export · .xlsx, .xls or .csv" icon={FileSpreadsheet} accept=".xlsx,.xls,.csv,.txt" file={roster} onChange={setRoster} disabled={busy} />}
+          {needsZip && <Drop label="Resumes ZIP" hint={mode === 'resumes' ? 'PDF or Word resumes, loose or one folder per candidate · .zip' : 'Resumes named with the candidate’s name, email or phone · .zip'} icon={FileArchive} accept=".zip" file={zip} onChange={setZip} disabled={busy} />}
         </div>
-      )}
-
-      {uploadSummary && (
-        <div className="p-3 bg-success/10 border border-success/20 rounded-lg flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-success text-sm font-semibold">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            {uploadSummary.total} candidate{uploadSummary.total === 1 ? '' : 's'} uploaded
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <span className="text-sm font-medium px-2.5 py-1 bg-success/15 text-success rounded-md">
-              {uploadSummary.complete} ready to screen
-            </span>
-            {uploadSummary.replaced > 0 && (
-              <span className="text-sm font-medium px-2.5 py-1 bg-primary/15 text-primary rounded-md">
-                {uploadSummary.replaced} existing replaced (will need re-screening)
-              </span>
-            )}
-            {uploadSummary.incomplete > 0 && (
-              <span className="text-sm font-medium px-2.5 py-1 bg-warning/15 text-warning rounded-md">
-                {uploadSummary.incomplete} incomplete documents
-              </span>
-            )}
-            {uploadSummary.missing > 0 && (
-              <span className="text-sm font-medium px-2.5 py-1 bg-danger/15 text-danger rounded-md">
-                {uploadSummary.missing} {mode === 'resumes' ? 'without a readable resume' : 'missing documents'}
-              </span>
-            )}
-            {uploadSummary.resumesMatched !== null && (
-              <span className="text-sm font-medium px-2.5 py-1 bg-primary/15 text-primary rounded-md">
-                {uploadSummary.resumesMatched} resume{uploadSummary.resumesMatched === 1 ? '' : 's'} matched to the roster
-              </span>
-            )}
-          </div>
-          {uploadSummary.unmatchedFiles.length > 0 && (
-            <div className="text-sm text-warning font-normal">
-              <p className="font-semibold">
-                {uploadSummary.unmatchedFiles.length} resume file{uploadSummary.unmatchedFiles.length === 1 ? '' : 's'} matched
-                no roster row (rename them with the candidate’s name, email or phone and upload again):
-              </p>
-              <p className="break-words">{uploadSummary.unmatchedFiles.join(', ')}</p>
+        <div className="card confirm-bar">
+          <span className="small muted">{candidateCount ? `${plural(candidateCount, 'candidate')} already uploaded. Re-uploading the same roster replaces them.` : 'Screening starts as soon as the upload finishes.'}</span>
+          <span className="row">
+            {candidateCount > 0 && <button className="btn btn-ghost" type="button" onClick={onSkip}>Skip to results</button>}
+            <button className="btn btn-primary" type="button" onClick={go} disabled={!can || busy}>
+              {busy ? <><Loader2 className="ic spin" />Uploading candidates…</> : <><Upload className="ic" />{can ? (actionLabel ?? 'Upload & Start Screening') : missing}</>}
+            </button>
+          </span>
+        </div>
+        {error && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{error}</span></div>}
+        {summary && (
+          <div className="note note-success" style={{ flexDirection: 'column', gap: 8 }}>
+            <span className="row strong pass"><CheckCircle2 className="ic ic-sm" />Last upload: {plural(summary.total, 'candidate')}</span>
+            <div className="sum-chips">
+              <span className="badge tone-success">{summary.complete} ready to screen</span>
+              {summary.replaced > 0 && <span className="badge tone-neutral">{summary.replaced} existing replaced (will need re-screening)</span>}
+              {summary.incomplete > 0 && <span className="badge tone-warning">{summary.incomplete} incomplete documents</span>}
+              {summary.missing > 0 && <span className="badge tone-danger">{summary.missing} {mode === 'resumes' ? 'without a readable resume' : 'missing documents'}</span>}
+              {summary.matched !== null && <span className="badge tone-neutral">{plural(summary.matched, 'resume')} matched to the roster</span>}
             </div>
-          )}
-        </div>
-      )}
+            {summary.unmatched.length > 0 && (
+              <div className="small"><p className="strong review">{plural(summary.unmatched.length, 'resume file')} matched no roster row. Rename them with the candidate’s name, email or phone and upload again:</p><p>{summary.unmatched.join(', ')}</p></div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 };
