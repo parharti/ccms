@@ -1,5 +1,5 @@
 import React from 'react';
-import { Radar } from 'lucide-react';
+import { Target } from 'lucide-react';
 import type { CandidateReviewDetail, JobProfile } from '../types';
 
 interface Section {
@@ -69,7 +69,7 @@ const RadarChart: React.FC<{ sections: Section[] }> = ({ sections }) => {
   const shape = sections.map((s, i) => point(i, (s.value ?? 0) / 100).join(',')).join(' ');
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-[460px] mx-auto" role="img" aria-label="Candidate score by field">
+    <svg viewBox={`0 0 ${width} ${height}`} className="radar" role="img" aria-label="Candidate score by field">
       {[0.25, 0.5, 0.75, 1].map((v) => (
         <polygon key={v} points={ring(v)} fill="none" stroke="var(--border)" strokeWidth={1} />
       ))}
@@ -82,10 +82,10 @@ const RadarChart: React.FC<{ sections: Section[] }> = ({ sections }) => {
         const [x, y] = point(i, 1);
         return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="var(--border)" strokeWidth={1} />;
       })}
-      <polygon points={shape} fill="var(--primary)" fillOpacity={0.18} stroke="var(--primary)" strokeWidth={2} strokeLinejoin="round" />
+      <polygon points={shape} fill="var(--foreground)" fillOpacity={0.12} stroke="var(--foreground)" strokeWidth={2} strokeLinejoin="round" />
       {sections.map((s, i) => {
         const [x, y] = point(i, (s.value ?? 0) / 100);
-        return <circle key={s.key} cx={x} cy={y} r={4} fill="var(--primary)" />;
+        return <circle key={s.key} cx={x} cy={y} r={4} fill="var(--foreground)" />;
       })}
       {sections.map((s, i) => {
         const [x, y] = point(i, 1.14);
@@ -104,7 +104,7 @@ const RadarChart: React.FC<{ sections: Section[] }> = ({ sections }) => {
                 {line}
               </tspan>
             ))}
-            <tspan x={x} dy={lineHeight} fontWeight={700} fill="var(--primary)">
+            <tspan x={x} dy={lineHeight} fontWeight={700} fill="var(--muted-strong)">
               {s.value != null ? `${Math.round(s.value)}%` : 'not scored'}
             </tspan>
           </text>
@@ -128,57 +128,27 @@ export const CompetencyProfileCard: React.FC<{ review: CandidateReviewDetail; pr
   const assessed = review.competency_scores != null;
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
-          <Radar className="w-4.5 h-4.5 text-primary" />
-          <h2 className="font-semibold text-base text-foreground">Competency profile</h2>
-        </div>
-        <span className="text-sm font-semibold text-foreground">
-          Score <span className="text-2xl font-bold text-primary">{review.suitability_score ?? '—'}</span>
-          <span className="text-muted"> / 100</span>
-        </span>
-      </div>
-
-      {!assessed && (
-        <p className="text-sm text-muted">
-          Competencies are scored for eligible and needs-review candidates. Re-screen this candidate to score them.
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,460px)_1fr] gap-6 items-start">
+    <section className="card card-pad stack">
+      <div className="row-between"><h3 className="card-title"><Target className="ic" />Competency profile</h3><span className="small muted">How the suitability score adds up</span></div>
+      {!assessed && <p className="small muted">Competencies are scored for eligible and needs-review candidates. Re-screen this candidate to score them.</p>}
+      <div className="radar-wrap">
         {sections.length >= 3 ? <RadarChart sections={sections} /> : <div />}
-        <ul className="flex flex-col gap-3 min-w-0">
+        <ul className="stack" style={{ listStyle: 'none', padding: 0, minWidth: 0 }}>
           {sections.map((s) => {
             const earned = s.value != null ? (s.value * s.weight) / 100 : null;
             return (
-              <li key={s.key} className="flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2 text-sm">
-                  <span className="font-semibold text-foreground truncate">{s.label}</span>
-                  <span className="text-muted shrink-0 tabular-nums">
-                    {earned != null ? `${Number(earned.toFixed(1))} / ${s.weight}` : `not scored / ${s.weight}`}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-border/60 overflow-hidden">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${s.value ?? 0}%` }} />
-                </div>
-                {s.detail && <p className="text-xs text-foreground">{s.detail}</p>}
-                {s.evidence && (
-                  <p className="text-xs text-muted italic break-words">
-                    “{s.evidence}”{s.source ? <span className="not-italic"> — {s.source}</span> : null}
-                  </p>
-                )}
+              <li key={s.key} className="stack" style={{ gap: 4 }}>
+                <div className="row-between small"><span className="strong">{s.label}</span><span className="muted num">{earned != null ? `${Number(earned.toFixed(1))} / ${s.weight}` : `not scored / ${s.weight}`}</span></div>
+                <div className="sbar"><span style={{ width: `${s.value ?? 0}%` }} /></div>
+                {s.detail && <p className="xs fg">{s.detail}</p>}
+                {s.evidence && <p className="xs muted"><em>“{s.evidence}”</em>{s.source ? ` · ${s.source}` : ''}</p>}
               </li>
             );
           })}
         </ul>
       </div>
-      {scoredWeight < totalWeight && scoredWeight > 0 && (
-        <p className="text-xs text-muted">
-          Fields marked “not scored” are left out and the score is scaled to 100 over the rest.
-        </p>
-      )}
-    </div>
+      {scoredWeight < totalWeight && scoredWeight > 0 && <p className="xs muted">Fields marked “not scored” are left out and the score is scaled to 100 over the rest.</p>}
+    </section>
   );
 };
 

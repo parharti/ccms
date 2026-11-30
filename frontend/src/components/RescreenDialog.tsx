@@ -1,5 +1,6 @@
 import React from 'react';
-import { X, RotateCcw, Play, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Play, RotateCcw } from 'lucide-react';
+import { Modal } from './ui/Modal';
 import { formatDateTime } from '../lib/format';
 import { StatusBadge } from './StatusBadge';
 import type { Candidate, ScreeningRun } from '../types';
@@ -58,140 +59,56 @@ export const RescreenDialog: React.FC<Props> = ({
   const total = candidates.length;
   const outdated = candidates.filter((c) => c.results_outdated).length;
   const remaining = resumableRun?.remaining_candidates ?? 0;
-  const nothingChanged = outdated === 0 && remaining === 0;
+
+  // One recommended action as the primary button: outdated first, then continuing a stopped run, then (after an explicit yes) everyone.
+  let lead: React.ReactNode;
+  let primary: React.ReactNode;
+  if (outdated) {
+    lead = <><span className="strong">{outdated} result{outdated === 1 ? ' was' : 's were'}</span> produced before the criteria were last edited. Re-screening only {outdated === 1 ? 'that one' : 'those'} brings every result up to date.</>;
+    primary = <button className="btn btn-primary" type="button" disabled={busy} onClick={onRescreenOutdated}><RotateCcw className="ic" />Re-screen the {outdated} outdated</button>;
+  } else if (remaining > 0 && resumableRun) {
+    lead = <>The screening of <span className="strong">{formatDateTime(resumableRun.started_at)}</span> was stopped after {resumableRun.processed_count} of {resumableRun.total_candidates}. <span className="strong">{remaining}</span> candidate{remaining === 1 ? ' was' : 's were'} never reached.</>;
+    primary = <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onContinue(resumableRun.id)}><Play className="ic" />Continue with the remaining {remaining}</button>;
+  } else {
+    lead = <>Every result already reflects the current criteria. Re-screening checks every candidate again, which takes time.</>;
+    primary = <button className="btn btn-primary" type="button" disabled={busy || total === 0} onClick={onRescreenAll}><RotateCcw className="ic" />Yes, re-screen all {total}</button>;
+  }
+  const others: React.ReactNode[] = [];
+  if (outdated && remaining && resumableRun) others.push(<button key="c" className="btn btn-secondary" type="button" disabled={busy} onClick={() => onContinue(resumableRun.id)}><Play className="ic" />Continue the stopped screening ({remaining} remaining)</button>);
+  if (outdated || remaining) others.push(<button key="a" className="btn btn-secondary" type="button" disabled={busy || total === 0} onClick={onRescreenAll}><RotateCcw className="ic" />Re-screen all {total}</button>);
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div
-        className="bg-card border border-border rounded-lg shadow-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border">
-          <h2 className="font-semibold text-base text-foreground flex items-center gap-2">
-            <RotateCcw className="w-4.5 h-4.5 text-primary" />
-            Re-screen {scopeLabel ? `candidates from ${scopeLabel}` : 'candidates'}
-          </h2>
-          <button onClick={onClose} className="text-muted hover:text-foreground p-1 rounded-lg">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="px-4 sm:px-6 py-5 flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <p className="text-sm font-semibold text-foreground">Where the current {total} results come from</p>
-            <div className="border border-border rounded-lg overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-accent/50 text-muted">
-                  <tr>
-                    <th className="text-left font-semibold px-3 py-2">Session</th>
-                    <th className="text-right font-semibold px-3 py-2">Candidates</th>
-                    <th className="text-right font-semibold px-3 py-2">Outdated</th>
-                  </tr>
-                </thead>
+    <Modal wide title={`Re-screen${scopeLabel ? ` candidates from ${scopeLabel}` : ' candidates'}`} icon={<RotateCcw className="ic" />} onClose={onClose}
+      footer={<><button className="btn btn-secondary" type="button" onClick={onClose}>Cancel</button>{primary}</>}>
+      <p className="fg">{lead}</p>
+      <details className="other-opts">
+        <summary>Other options</summary>
+        <div className="stack" style={{ gap: 12, marginTop: 12 }}>
+          {others.length > 0 && <div className="row">{others}</div>}
+          <p className="small strong">Where the current {total} results come from</p>
+          <div className="card" style={{ boxShadow: 'none', overflow: 'hidden' }}>
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead><tr><th>Session</th><th className="r">Candidates</th><th className="r">Outdated</th></tr></thead>
                 <tbody>
                   {rows.map((g) => (
-                    <tr key={g.key} className="border-t border-border">
-                      <td className="px-3 py-2 text-foreground">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {g.label}
-                          {g.run && g.run.status !== 'completed' && <StatusBadge status={g.run.status} />}
-                        </div>
-                        {g.run && g.run.status !== 'completed' && (
-                          <p className="text-xs text-muted mt-0.5">
-                            reached {g.run.processed_count} of {g.run.total_candidates} planned
-                          </p>
-                        )}
+                    <tr key={g.key}>
+                      <td>
+                        <div className="row">{g.label}{g.run && g.run.status !== 'completed' && <StatusBadge status={g.run.status} />}</div>
+                        {g.run && g.run.status !== 'completed' && <p className="cell-sub">reached {g.run.processed_count} of {g.run.total_candidates} planned</p>}
                       </td>
-                      <td className="px-3 py-2 text-right font-semibold text-foreground">{g.count}</td>
-                      <td className={`px-3 py-2 text-right font-semibold ${g.outdated ? 'text-warning' : 'text-muted'}`}>
-                        {g.key === 'unscreened' ? '—' : g.outdated}
-                      </td>
+                      <td className="r strong num">{g.count}</td>
+                      <td className={`r strong num ${g.outdated ? 'review' : 'muted'}`}>{g.key === 'unscreened' ? '—' : g.outdated}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </div>
-
-          {remaining > 0 && resumableRun && (
-            <div className="bg-primary/5 border border-primary/20 rounded-lg p-4 flex flex-col gap-3">
-              <p className="text-sm text-foreground">
-                The re-screen of <span className="font-semibold">{formatDateTime(resumableRun.started_at)}</span> was
-                stopped after {resumableRun.processed_count} of {resumableRun.total_candidates}.{' '}
-                <span className="font-semibold">{remaining}</span> candidate{remaining === 1 ? ' was' : 's were'} never reached.
-              </p>
-              <button
-                onClick={() => onContinue(resumableRun.id)}
-                disabled={busy}
-                className="self-start bg-primary text-primary-foreground font-semibold text-sm px-4 py-2.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
-              >
-                <Play className="w-4 h-4" /> Continue with the remaining {remaining}
-              </button>
-            </div>
-          )}
-
-          {outdated > 0 && (
-            <div className="bg-warning/10 border border-warning/25 rounded-lg p-4 flex flex-col gap-3">
-              <p className="text-sm text-foreground flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                <span>
-                  <span className="font-semibold">{outdated}</span> result{outdated === 1 ? ' was' : 's were'} produced
-                  before the criteria were last edited, so {outdated === 1 ? 'it doesn’t' : 'they don’t'} reflect
-                  the current criteria.
-                </span>
-              </p>
-              <button
-                onClick={onRescreenOutdated}
-                disabled={busy}
-                className={`self-start font-semibold text-sm px-4 py-2.5 rounded-lg flex items-center gap-2 disabled:opacity-50 ${
-                  remaining > 0
-                    ? 'bg-card border border-border text-foreground hover:border-primary/40'
-                    : 'bg-primary text-primary-foreground'
-                }`}
-              >
-                <RotateCcw className="w-4 h-4" /> Re-screen only the {outdated} outdated
-              </button>
-            </div>
-          )}
-
-          {nothingChanged && (
-            <div className="bg-success/10 border border-success/25 rounded-lg p-4 flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
-              <p className="text-sm text-foreground">
-                Nothing has changed since these results were produced — every result already reflects the current
-                criteria. Re-screening uses one Gemini call per candidate. Do you still want to re-screen all {total}?
-              </p>
-            </div>
-          )}
-
-          <p className="text-xs text-muted">
-            Changes to the experience tolerance, thresholds, suitability weights and skill weights are applied to
-            existing results straight away, so they never need a re-screen.
-          </p>
+          <p className="xs muted">Changes to the tolerance, thresholds and weights apply to existing results straight away, so they never need a re-screen.</p>
         </div>
-
-        <div className="flex items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-border">
-          <button
-            onClick={onClose}
-            className="bg-card border border-border text-foreground font-semibold text-sm px-5 py-2.5 rounded-lg"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onRescreenAll}
-            disabled={busy || total === 0}
-            className={`font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 disabled:opacity-50 ${
-              nothingChanged
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-card border border-border text-foreground hover:border-primary/40'
-            }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            {nothingChanged ? `Yes, re-screen all ${total}` : `Re-screen all ${total}`}
-          </button>
-        </div>
-      </div>
-    </div>
+      </details>
+    </Modal>
   );
 };
 

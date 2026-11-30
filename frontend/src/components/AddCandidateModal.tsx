@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { X, UserPlus, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, UserPlus } from 'lucide-react';
+import { Modal } from './ui/Modal';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { Candidate } from '../types';
@@ -43,82 +44,32 @@ export const AddCandidateModal: React.FC<Props> = ({ profileId, onClose }) => {
     onError: (e: any) => setError(e?.detail || e?.message || 'Failed to add the candidate.'),
   });
 
-  const inputCls =
-    'w-full bg-card border border-border text-foreground text-sm font-normal rounded-lg px-3 py-2.5 placeholder:text-muted';
-
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div
-        className="bg-card border border-border rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border">
-          <h2 className="font-semibold text-base text-foreground flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-primary" /> Add candidate
-          </h2>
-          <button onClick={onClose} className="text-muted hover:text-foreground p-1 rounded-lg">
-            <X className="w-4 h-4" />
+    <Modal title="Add candidate" icon={<UserPlus className="ic" />} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); setError(null); addCandidate.mutate(); }}>
+        <label className="field"><span className="label">Candidate ID *</span>
+          <input className="input" required value={form.external_id} onChange={set('external_id')} placeholder="e.g. IHM/JA/1900/10001" /></label>
+        <div className="grid2">
+          <label className="field"><span className="label">Full name</span><input className="input" value={form.name} onChange={set('name')} /></label>
+          <label className="field"><span className="label">Email</span><input className="input" type="email" value={form.email} onChange={set('email')} /></label>
+          <label className="field"><span className="label">Phone</span><input className="input" value={form.phone} onChange={set('phone')} /></label>
+          <label className="field"><span className="label">DOB</span><input className="input" value={form.dob} onChange={set('dob')} placeholder="YYYY-MM-DD" /></label>
+          <label className="field"><span className="label">Gender</span><input className="input" value={form.gender} onChange={set('gender')} /></label>
+          <label className="field"><span className="label">Category</span><input className="input" value={form.category} onChange={set('category')} placeholder="UR / SC / ST / OBC / EWS" /></label>
+        </div>
+        <label className="field"><span className="label">Declared qualifications and experience</span>
+          <textarea className="textarea" rows={3} value={form.declared_info} onChange={set('declared_info')} placeholder="What the candidate claims. Screening verifies this against the documents." /></label>
+        <div className="field"><span className="label">Documents (PDFs: certificates, experience letters, resume)</span>
+          <input type="file" multiple accept=".pdf,image/*" onChange={(e) => setFiles(e.target.files)} />
+          <span className="hint">Without documents the candidate is stored but skipped by screening (marked “no documents”).</span></div>
+        {error && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{error}</span></div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={addCandidate.isPending || !form.external_id.trim()}>
+            {addCandidate.isPending ? <><Loader2 className="ic spin" />Adding…</> : 'Add candidate'}
           </button>
         </div>
-
-        <form
-          className="px-4 sm:px-6 py-4 flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setError(null);
-            addCandidate.mutate();
-          }}
-        >
-          <input required value={form.external_id} onChange={set('external_id')} placeholder="Candidate ID * (e.g. IHM/JA/1900/10001)" className={inputCls} />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input value={form.name} onChange={set('name')} placeholder="Full name" className={inputCls} />
-            <input value={form.email} onChange={set('email')} placeholder="Email" type="email" className={inputCls} />
-            <input value={form.phone} onChange={set('phone')} placeholder="Phone" className={inputCls} />
-            <input value={form.dob} onChange={set('dob')} placeholder="DOB (YYYY-MM-DD)" className={inputCls} />
-            <input value={form.gender} onChange={set('gender')} placeholder="Gender" className={inputCls} />
-            <input value={form.category} onChange={set('category')} placeholder="Category (UR / SC / ST / OBC / EWS)" className={inputCls} />
-          </div>
-          <textarea
-            value={form.declared_info}
-            onChange={set('declared_info')}
-            rows={3}
-            placeholder="Declared qualifications & experience (what the candidate claims — screening verifies this against the documents)"
-            className={inputCls}
-          />
-          <div>
-            <label className="text-sm font-medium text-foreground block mb-1.5">
-              Documents (PDFs — certificates, experience letters, resume)
-            </label>
-            <input
-              type="file"
-              multiple
-              accept=".pdf,image/*"
-              onChange={(e) => setFiles(e.target.files)}
-              className="text-sm text-foreground file:mr-3 file:px-4 file:py-2 file:rounded-lg file:border file:border-border file:bg-card file:text-sm file:font-semibold file:text-foreground"
-            />
-            <p className="text-xs text-muted font-normal mt-1.5">
-              Without documents the candidate is stored but skipped by screening (marked "no documents").
-            </p>
-          </div>
-
-          {error && (
-            <p className="text-sm font-medium text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">{error}</p>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-border">
-            <button type="button" onClick={onClose} className="bg-card border border-border text-foreground font-semibold text-sm px-5 py-2.5 rounded-lg">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={addCandidate.isPending || !form.external_id.trim()}
-              className="bg-primary text-primary-foreground font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
-            >
-              {addCandidate.isPending ? (<><Loader2 className="w-4 h-4 animate-spin" /> Adding…</>) : 'Add candidate'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 };

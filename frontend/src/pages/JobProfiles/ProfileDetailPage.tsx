@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BarChart3, Check, ChevronRight, MoreHorizontal, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
+import { Check, ChevronRight, MoreHorizontal, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useJobProfile } from '../../hooks/useJobProfile';
 import { useDeleteProfile } from '../../hooks/useJobProfiles';
@@ -146,7 +146,6 @@ export const ProfileDetailPage: React.FC = () => {
               <button className="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><MoreHorizontal className="ic" />More actions</button>
               {menu && (
                 <div className="menu" role="menu">
-                  <Link className="menu-item" role="menuitem" to={`/reports/${profile.id}`} onClick={() => setMenu(false)}><BarChart3 className="ic ic-sm" /><span>Full report</span></Link>
                   {item(hasCandidates ? 'Upload more' : 'Upload candidates', Upload, () => setStepOverride(2), { disabled: busy })}
                   {item('Add candidate', UserPlus, () => setAddOpen(true))}
                   {item('Re-screen all', RotateCcw, () => setRescreen({}), { disabled: busy || !hasCandidates })}

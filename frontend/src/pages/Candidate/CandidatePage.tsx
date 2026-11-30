@@ -1,80 +1,54 @@
-import React, { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, User, Mail, Calendar, Tag, CheckCircle2, XCircle, HelpCircle, BookOpen, PlayCircle, Phone, Award, Landmark, Printer } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertTriangle, ArrowLeft, ArrowRight, Award, BookOpen, Calendar, CheckCircle2, ChevronRight, FileText, HelpCircle, Info, Landmark,
+  Mail, Phone, Play, Printer, RotateCcw, ShieldCheck, Sheet, Tag, User, XCircle,
+} from 'lucide-react';
 import { useCandidateReview, useOverrideStatus } from '../../hooks/useReview';
 import { useEvaluateCandidate } from '../../hooks/useScreening';
 import { useJobProfile } from '../../hooks/useJobProfile';
+import { useCandidates } from '../../hooks/useCandidates';
 import { StatusBadge } from '../../components/StatusBadge';
 import { CompetencyProfileCard } from '../../components/CompetencyProfileCard';
-import { formatDateTime, formatDate } from '../../lib/format';
+import { Modal } from '../../components/ui/Modal';
+import { useToast } from '../../components/ui/Toast';
+import { formatDate, formatDateTime, statusLabel } from '../../lib/format';
 import { BASE_URL } from '../../lib/api';
+import { rankCandidates, resultGroup } from '../../lib/ranking';
 import { formatSkillScore, skillScore } from '../../lib/skillScore';
-import type { ReviewDocument, SkillMark } from '../../types';
+import type { CandidateReviewDetail, ReviewDocument, SkillMark } from '../../types';
 
-const SKILL_LEVEL_LABEL: Record<SkillMark['level'], string> = {
-  same: 'Same skill',
-  related: 'Related skill',
-  none: 'Not found',
-};
-
-const SKILL_LEVEL_TONE: Record<SkillMark['level'], string> = {
-  same: 'text-success',
-  related: 'text-warning',
-  none: 'text-danger',
-};
-
+const LEVEL: Record<SkillMark['level'], [string, string]> = { same: ['Same skill', 'pass'], related: ['Related skill', 'review'], none: ['Not found', 'fail'] };
 const SOURCE_LABEL: Record<string, string> = { sheet: 'Sheet', resume: 'Resume', both: 'Sheet + resume' };
+const CRIT_NAME: Record<string, string> = { age: 'Age', education: 'Qualification', experience: 'Experience', skill: 'Skills', other: 'Other' };
+const OVERRIDE_OPTIONS = ['eligible', 'not_eligible', 'needs_review'] as const;
+const RING_C = 2 * Math.PI * 44;
 
-// Per-skill marking: the JD skill, what the candidate has, the level
-// (same 1 / related = HR's mark / none 0), HR's weight and the points it
-// earned; the total is also shown as marks out of the post's skills weight.
 const SkillMarksTable: React.FC<{ marks: SkillMark[]; sectionWeight?: number | null }> = ({ marks, sectionWeight }) => {
   const score = skillScore(marks, sectionWeight);
   return (
-    <div className="pl-6 overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border text-left">
-            <th className="py-2 pr-4 font-semibold text-foreground">JD skill</th>
-            <th className="py-2 pr-4 font-semibold text-foreground">Candidate has</th>
-            <th className="py-2 pr-4 font-semibold text-foreground">Match</th>
-            <th className="py-2 pr-4 font-semibold text-foreground">Found in</th>
-            <th className="py-2 pr-4 font-semibold text-foreground text-right">Mark × weight</th>
-            <th className="py-2 font-semibold text-foreground text-right">Points</th>
-          </tr>
-        </thead>
+    <div className="tbl-wrap">
+      <table className="tbl">
+        <thead><tr><th>JD skill</th><th>Candidate has</th><th>Match</th><th>Found in</th><th style={{ textAlign: 'right' }}>Mark × weight</th><th style={{ textAlign: 'right' }}>Points</th></tr></thead>
         <tbody>
           {marks.map((m) => (
-            <tr key={m.skill} className={`border-b border-border/60 align-top ${m.weight === 0 ? 'opacity-60' : ''}`}>
-              <td className="py-2 pr-4 font-medium text-foreground">{m.skill}</td>
-              <td className="py-2 pr-4 text-foreground">
-                {m.candidate_skill || '—'}
-                {m.reason && <p className="text-xs text-muted font-normal mt-0.5">{m.reason}</p>}
-              </td>
-              <td className={`py-2 pr-4 font-semibold whitespace-nowrap ${SKILL_LEVEL_TONE[m.level]}`}>{SKILL_LEVEL_LABEL[m.level]}</td>
-              <td className="py-2 pr-4 text-muted whitespace-nowrap">{m.source ? SOURCE_LABEL[m.source] ?? m.source : '—'}</td>
-              <td className="py-2 pr-4 text-right text-muted whitespace-nowrap">
-                {m.weight === 0 ? 'not scored' : `${m.mark} × ${m.weight}`}
-              </td>
-              <td className="py-2 text-right font-semibold text-foreground">{m.weight === 0 ? '—' : m.points}</td>
+            <tr key={m.skill} style={m.weight === 0 ? { opacity: 0.6 } : undefined}>
+              <td className="strong">{m.skill}</td>
+              <td>{m.candidate_skill || '—'}{m.reason && <p className="cell-sub">{m.reason}</p>}</td>
+              <td className={`${LEVEL[m.level][1]} strong`} style={{ whiteSpace: 'nowrap' }}>{LEVEL[m.level][0]}</td>
+              <td className="muted">{m.source ? SOURCE_LABEL[m.source] ?? m.source : '—'}</td>
+              <td style={{ textAlign: 'right' }} className="muted num">{m.weight === 0 ? 'not scored' : `${m.mark} × ${m.weight}`}</td>
+              <td style={{ textAlign: 'right' }} className="strong num">{m.weight === 0 ? '—' : m.points}</td>
             </tr>
           ))}
+          <tr><td colSpan={5} style={{ textAlign: 'right' }} className="strong">Skills score</td><td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="strong num">{score ? formatSkillScore(score) : '—'}</td></tr>
         </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={5} className="py-2 pr-4 text-right font-semibold text-foreground">Skills score</td>
-            <td className="py-2 text-right font-bold text-foreground whitespace-nowrap">{score ? formatSkillScore(score) : '—'}</td>
-          </tr>
-        </tfoot>
       </table>
     </div>
   );
 };
 
-// Gemini cites documents by the filename it saw in the page markers; match
-// that citation back to an uploaded document leniently (exact name, then
-// name without extension, then substring) so links survive small wording
-// differences in the citation.
+// Gemini cites documents by file name; match a citation back to an uploaded document leniently.
 function findCitedDocument(citation: string | null | undefined, documents?: ReviewDocument[]): ReviewDocument | null {
   if (!citation || !documents?.length) return null;
   const cited = citation.trim().toLowerCase();
@@ -82,553 +56,299 @@ function findCitedDocument(citation: string | null | undefined, documents?: Revi
   return (
     documents.find((d) => d.original_filename.toLowerCase() === cited) ||
     documents.find((d) => d.original_filename.toLowerCase().replace(/\.[^.]+$/, '') === bare) ||
-    documents.find((d) => {
-      const name = d.original_filename.toLowerCase();
-      return name.includes(cited) || cited.includes(name.replace(/\.[^.]+$/, ''));
-    }) ||
+    documents.find((d) => { const n = d.original_filename.toLowerCase(); return n.includes(cited) || cited.includes(n.replace(/\.[^.]+$/, '')); }) ||
     null
   );
 }
-
-// A criterion's reasoning often mentions SEVERAL documents (e.g. an
-// experience total summed across multiple certificates) while the citation
-// field only holds one. Find every uploaded document whose filename appears
-// in the reasoning text, so each can get its own link.
 function findReferencedDocuments(text: string | null | undefined, documents?: ReviewDocument[]): ReviewDocument[] {
   if (!text || !documents?.length) return [];
   const t = text.toLowerCase();
-  return documents.filter((d) => {
-    const name = d.original_filename.toLowerCase();
-    const bare = name.replace(/\.[^.]+$/, '');
-    return t.includes(name) || (bare.length >= 4 && t.includes(bare));
-  });
+  return documents.filter((d) => { const n = d.original_filename.toLowerCase(); const bare = n.replace(/\.[^.]+$/, ''); return t.includes(n) || (bare.length >= 4 && t.includes(bare)); });
 }
 
-const OVERRIDE_OPTIONS = ['eligible', 'not_eligible', 'needs_review'] as const;
+function verdict(c: CandidateReviewDetail): { tone: 'success' | 'danger' | 'warning' | 'neutral'; node: React.ReactNode } {
+  if (c.status === 'not_evaluated') return { tone: 'neutral', node: <><b>Not screened yet.</b> Press Screen this candidate to get a result.</> };
+  const g = resultGroup(c);
+  const must = c.evaluations.filter((e) => e.is_essential).length;
+  const fails = c.evaluations.filter((e) => e.is_essential && e.result === 'fail').map((e) => CRIT_NAME[e.criterion_type] || e.criterion_type);
+  const reviews = c.evaluations.filter((e) => e.is_essential && e.result === 'needs_review').map((e) => CRIT_NAME[e.criterion_type] || e.criterion_type);
+  const tone = c.status === 'eligible' ? 'success' : c.status === 'not_eligible' ? 'danger' : 'warning';
+  if (c.status_overridden) return { tone, node: <><b>{statusLabel(c.status)}</b>, set by HR on {formatDateTime(c.overridden_at)}. The AI decision was {statusLabel(c.computed_status)}.</> };
+  if (g === 'eligible') return { tone, node: <><b>Eligible.</b> Meets all {must} must-have criteria.</> };
+  if (g === 'eligible_with_exception') return { tone, node: <><b>Eligible with exception.</b> {c.review_note}</> };
+  if (g === 'needs_review') return { tone, node: <><b>Needs manual review.</b> {c.review_note || (reviews.length ? `Check: ${reviews.join(', ')}.` : '')}</> };
+  return { tone, node: <><b>Not eligible.</b> Failed: {fails.join(', ') || 'a must-have criterion'}.</> };
+}
 
-const RESULT_ICON: Record<string, React.ReactNode> = {
-  pass: <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />,
-  fail: <XCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />,
-  needs_review: <HelpCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />,
-};
+const TONE_IC = { success: CheckCircle2, danger: XCircle, warning: AlertTriangle, neutral: Info } as const;
+type TabKey = 'overview' | 'criteria' | 'experience' | 'documents';
 
 export const CandidatePage: React.FC = () => {
   const { profileId, candidateId } = useParams<{ profileId: string; candidateId: string }>();
   const { data: review, isLoading } = useCandidateReview(profileId, candidateId);
   const overrideStatus = useOverrideStatus(profileId, candidateId);
-  const evaluateCandidate = useEvaluateCandidate(profileId);
+  const evaluate = useEvaluateCandidate(profileId);
   const { data: profile } = useJobProfile(profileId);
+  const { data: allCands } = useCandidates(profileId);
+  const navigate = useNavigate();
+  const toast = useToast();
 
+  const [tab, setTab] = useState<TabKey>('overview');
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [newStatus, setNewStatus] = useState<(typeof OVERRIDE_OPTIONS)[number]>('eligible');
   const [reason, setReason] = useState('');
   const [screenError, setScreenError] = useState<string | null>(null);
+  const [ringOn, setRingOn] = useState(false);
 
-  if (isLoading) {
-    return (
-      <div className="flex flex-col gap-4 max-w-4xl">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="h-20 animate-pulse bg-border/40 rounded-lg" />
-        ))}
-      </div>
-    );
-  }
-  if (!review) return <p className="text-sm font-semibold text-danger">Candidate not found.</p>;
+  useEffect(() => { setTab('overview'); setRingOn(false); const t = setTimeout(() => setRingOn(true), 60); return () => clearTimeout(t); }, [candidateId]);
 
-  const handleOverride = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await overrideStatus.mutateAsync({ new_status: newStatus, reason });
-    setOverrideOpen(false);
-    setReason('');
-  };
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const indRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const sel = tabsRef.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]');
+    if (sel && indRef.current) { indRef.current.style.width = `${sel.offsetWidth}px`; indRef.current.style.transform = `translateX(${sel.offsetLeft}px)`; }
+  }, [tab, review]);
 
-  const handleScreen = async () => {
+  const ranked = useMemo(() => rankCandidates(allCands ?? []), [allCands]);
+  const idx = ranked.findIndex((c) => c.id === candidateId);
+  const prev = idx > 0 ? ranked[idx - 1] : undefined;
+  const next = idx >= 0 ? ranked[idx + 1] : undefined;
+
+  if (isLoading) return <div className="stack">{[0, 1, 2].map((i) => <div key={i} className="card" style={{ height: 80 }} aria-busy="true" />)}</div>;
+  if (!review) return <p className="fail strong">Candidate not found.</p>;
+
+  const screened = review.status !== 'not_evaluated';
+  const ev = review.evaluations;
+  const pass = ev.filter((e) => e.result === 'pass').length;
+  const fail = ev.filter((e) => e.result === 'fail').length;
+  const rev = ev.filter((e) => e.result === 'needs_review').length;
+  const score = review.suitability_score;
+  const v = verdict(review);
+  const VIc = TONE_IC[v.tone];
+  const go = (id?: string) => id && navigate(`/candidate/${profileId}/${id}`);
+
+  const doScreen = async () => {
     if (!candidateId) return;
     setScreenError(null);
-    try {
-      await evaluateCandidate.mutateAsync(candidateId);
-    } catch (err: any) {
-      setScreenError(err?.detail || err?.message || 'Something went wrong. Please try again or contact IT support.');
-    }
+    try { await evaluate.mutateAsync(candidateId); toast('Screening finished', 'The result below is up to date.'); }
+    catch (err: any) { setScreenError(err?.detail || err?.message || 'Something went wrong. Please try again or contact IT support.'); }
+  };
+  const doOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try { await overrideStatus.mutateAsync({ new_status: newStatus, reason }); setOverrideOpen(false); setReason(''); toast('Status updated', `Now ${statusLabel(newStatus)}.`); }
+    catch (err: any) { toast('Could not save', err?.detail || err?.message || 'Please try again.', 'danger'); }
   };
 
-  const passCount = review.evaluations.filter(e => e.result === 'pass').length;
-  const failCount = review.evaluations.filter(e => e.result === 'fail').length;
-  const reviewCount = review.evaluations.filter(e => e.result === 'needs_review').length;
+  const det = (Icon: React.ElementType, label: string, value?: React.ReactNode) => (value ? <div><dt><Icon className="ic ic-xs" />{label}</dt><dd>{value}</dd></div> : null);
+  const docUrl = (id: string) => `${BASE_URL}/jd/profiles/${profileId}/candidates/${candidateId}/documents/${id}/file`;
+  const TABS: [TabKey, string][] = [['overview', 'Overview'], ['criteria', `Criteria (${ev.length})`], ['experience', 'Experience'], ['documents', 'Documents']];
 
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
-      {/* Back + header */}
-      <div>
-        <Link to={`/recruitment/${profileId}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-primary transition-colors mb-3">
-          <ArrowLeft className="w-4 h-4" /> Back to job profile
-        </Link>
-        <div className="flex items-start justify-between gap-4 flex-wrap">
+    <div className="stack-lg">
+      <div className="row-between cand-nav">
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <Link to="/recruitment">Job profiles</Link><ChevronRight className="ic ic-sm" />
+          <Link to={`/recruitment/${profileId}`}>{profile?.title ?? 'Job profile'}</Link><ChevronRight className="ic ic-sm" />
+          <span>{review.name || 'Unnamed candidate'}</span>
+        </nav>
+        <div className="row">
+          {idx >= 0 && <span className="small muted num">{idx + 1} of {ranked.length}</span>}
+          <button className="btn btn-ghost btn-sm" type="button" disabled={!prev} onClick={() => go(prev?.id)}><ArrowLeft className="ic ic-sm" />Previous</button>
+          <button className="btn btn-secondary btn-sm" type="button" disabled={!next} onClick={() => go(next?.id)}>Next candidate<ArrowRight className="ic ic-sm" /></button>
+        </div>
+      </div>
+
+      <section className="card hero">
+        <div className="stack" style={{ gap: 12, minWidth: 0 }}>
           <div>
-            <h1 className="font-bold text-2xl text-foreground">{review.name || 'Unnamed candidate'}</h1>
-            <p className="text-sm text-foreground font-normal mt-1">
-              {review.external_id && (
-                <span className="font-semibold text-primary">ID: {review.external_id}</span>
-              )}
-              {review.external_id && review.email ? ' · ' : ''}
-              {review.email || (review.external_id ? '' : '—')}
-            </p>
+            <h2 className="hero-name">{review.name || 'Unnamed candidate'}</h2>
+            <p className="small muted num" style={{ marginTop: 4 }}>ID {review.external_id}{review.email ? ` · ${review.email}` : ''}{review.normalized_category ? ` · ${review.normalized_category}` : ''}</p>
           </div>
-          <div className="flex flex-col items-end gap-1.5">
-            <StatusBadge status={review.status} className="text-sm px-3 py-1.5" />
-            {review.gov_tag && <StatusBadge status="gov_tag" />}
-            {review.review_tag && (
-              <span title={review.review_note ?? undefined}><StatusBadge status={review.review_tag} /></span>
-            )}
-            {review.status_overridden && (
-              <span className="text-xs font-semibold text-warning bg-warning/10 border border-warning/20 rounded-md px-2 py-0.5">
-                Overridden · {formatDateTime(review.overridden_at)}
-              </span>
-            )}
+          <div className="cell-badges">
+            <StatusBadge status={resultGroup(review)} />
+            {review.gov_tag && <span className="tag tag-gov_tag">{statusLabel('gov_tag')}</span>}
+            {review.review_tag && <span className="tag" title={review.review_note ?? undefined}>{statusLabel(review.review_tag)}</span>}
+            {review.status_overridden && <span className="chip chip-edited">Overridden · {formatDateTime(review.overridden_at)}</span>}
           </div>
-        </div>
-      </div>
-
-      {/* Action buttons */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {review.status !== 'not_evaluated' && (
-          <>
-            <Link
-              to={`/candidate/${profileId}/${candidateId}/print/hr`}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold border border-border text-foreground hover:border-primary/40 transition-colors"
-            >
-              <Printer className="w-4 h-4 text-primary" /> HR report
-            </Link>
-            <Link
-              to={`/candidate/${profileId}/${candidateId}/print/brief`}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold border border-border text-foreground hover:border-primary/40 transition-colors"
-            >
-              <Printer className="w-4 h-4 text-primary" /> Committee brief
-            </Link>
-          </>
-        )}
-        <button
-          onClick={handleScreen}
-          disabled={evaluateCandidate.isPending}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity"
-        >
-          <PlayCircle className="w-4 h-4" />
-          {evaluateCandidate.isPending ? 'Screening…' : 'Screen this candidate'}
-        </button>
-        <button
-          onClick={() => setOverrideOpen(v => !v)}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-            overrideOpen
-              ? 'bg-accent border border-border text-foreground'
-              : 'bg-card border border-border text-foreground hover:border-primary/40 hover:text-primary'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          Override status
-        </button>
-      </div>
-
-      {/* Screen error */}
-      {screenError && (
-        <div className="p-4 bg-danger/10 border border-danger/20 text-danger rounded-lg text-sm font-semibold">
-          {screenError}
-        </div>
-      )}
-
-      {/* Override panel */}
-      {overrideOpen && (
-        <form onSubmit={handleOverride} className="bg-accent/50 border border-border rounded-lg p-5 flex flex-col gap-4">
-          <p className="text-base font-semibold text-foreground">Set new status</p>
-          <div className="flex gap-2 flex-wrap">
-            {OVERRIDE_OPTIONS.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setNewStatus(opt)}
-                className={`text-sm font-semibold px-5 py-2.5 rounded-lg border transition-all ${
-                  newStatus === opt
-                    ? opt === 'eligible' ? 'bg-success text-white border-success'
-                    : opt === 'not_eligible' ? 'bg-danger text-white border-danger'
-                    : 'bg-warning text-white border-warning'
-                    : 'border-border text-foreground hover:border-primary/40'
-                }`}
-              >
-                {opt.replace(/_/g, ' ')}
-              </button>
-            ))}
-          </div>
-          <textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Reason for override (recommended — kept in the audit trail)…"
-            className="bg-card border border-border text-foreground text-sm font-normal p-3 rounded-lg w-full min-h-[70px] focus:outline-none focus:border-primary transition-colors resize-none"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setOverrideOpen(false)} className="text-sm font-semibold px-5 py-2.5 rounded-lg border border-border text-foreground hover:bg-accent transition-colors">
-              Cancel
-            </button>
-            <button type="submit" disabled={overrideStatus.isPending} className="text-sm font-semibold px-5 py-2.5 rounded-lg bg-primary text-primary-foreground disabled:opacity-60 hover:opacity-90 transition-opacity">
-              {overrideStatus.isPending ? 'Saving…' : 'Confirm override'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Candidate personal details */}
-      <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm">
-        <div className="flex items-center gap-2.5 mb-4">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-            <User className="w-4 h-4 text-primary" />
-          </div>
-          <h2 className="font-semibold text-base text-foreground">Candidate details</h2>
-        </div>
-        <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
-          {review.email && (
-            <div>
-              <dt className="text-sm font-medium text-muted flex items-center gap-1.5 mb-0.5">
-                <Mail className="w-3.5 h-3.5" /> Email
-              </dt>
-              <dd className="text-sm font-medium text-foreground break-all">{review.email}</dd>
-            </div>
-          )}
-          {review.phone && (
-            <div>
-              <dt className="text-sm font-medium text-muted flex items-center gap-1.5 mb-0.5">
-                <Phone className="w-3.5 h-3.5" /> Phone
-              </dt>
-              <dd className="text-sm font-medium text-foreground">{review.phone}</dd>
-            </div>
-          )}
-          {review.dob && (
-            <div>
-              <dt className="text-sm font-medium text-muted flex items-center gap-1.5 mb-0.5">
-                <Calendar className="w-3.5 h-3.5" /> Date of birth
-              </dt>
-              <dd className="text-sm font-medium text-foreground">{formatDate(review.dob)}</dd>
-            </div>
-          )}
-          {review.gender && (
-            <div>
-              <dt className="text-sm font-medium text-muted flex items-center gap-1.5 mb-0.5">
-                <User className="w-3.5 h-3.5" /> Gender
-              </dt>
-              <dd className="text-sm font-medium text-foreground">{review.gender}</dd>
-            </div>
-          )}
-          {review.normalized_category && (
-            <div>
-              <dt className="text-sm font-medium text-muted flex items-center gap-1.5 mb-0.5">
-                <Tag className="w-3.5 h-3.5" /> Category
-              </dt>
-              <dd className="text-sm font-medium text-foreground">
-                {review.normalized_category}
-                {review.raw_category && review.raw_category !== review.normalized_category && (
-                  <span className="text-muted font-normal"> ({review.raw_category})</span>
-                )}
-              </dd>
-            </div>
-          )}
-          {review.ingestion_status && (
-            <div>
-              <dt className="text-sm font-medium text-muted mb-0.5">Documents</dt>
-              <dd><StatusBadge status={review.ingestion_status} /></dd>
-            </div>
-          )}
-          {review.computed_status && review.status_overridden && (
-            <div>
-              <dt className="text-sm font-medium text-muted mb-0.5">AI decision</dt>
-              <dd><StatusBadge status={review.computed_status} /></dd>
-            </div>
-          )}
-        </dl>
-      </div>
-
-      {/* Roster vs resume: experience + must-have items */}
-      {review.resume_consistency && (
-        <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-            <h2 className="font-semibold text-base text-foreground">Resume vs roster check</h2>
-            <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
-              review.resume_consistency.overall === 'inconsistent'
-                ? 'bg-destructive/10 border-destructive/20 text-destructive'
-                : review.resume_consistency.overall === 'consistent'
-                  ? 'bg-success/10 border-success/20 text-success'
-                  : 'bg-accent/30 border-border text-muted'
-            }`}>
-              {review.resume_consistency.overall === 'inconsistent'
-                ? 'Mismatch found'
-                : review.resume_consistency.overall === 'consistent'
-                  ? 'Consistent'
-                  : 'Could not verify'}
-            </span>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {review.resume_consistency.checks.map((c) => (
-              <li key={c.item} className="border border-border bg-accent/30 rounded-lg px-4 py-3">
-                <div className="flex items-start flex-wrap justify-between gap-3">
-                  <p className="text-sm font-medium text-foreground">{c.item}</p>
-                  <span className={`text-xs font-medium shrink-0 ${
-                    c.verdict === 'inconsistent' ? 'text-destructive' : c.verdict === 'consistent' ? 'text-success' : 'text-muted'
-                  }`}>{c.verdict}</span>
-                </div>
-                <p className="text-xs text-muted font-normal mt-1">
-                  Roster: {c.roster ?? '—'} · Resume: {c.resume ?? '—'}
-                </p>
-                {c.note && <p className="text-xs text-muted font-normal mt-0.5">{c.note}</p>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Government Relevant Experience: every job, and whether it counted */}
-      {review.gov_experience && (
-        <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-                <Landmark className="w-4 h-4 text-primary" />
-              </div>
-              <h2 className="font-semibold text-base text-foreground">Government relevant experience</h2>
-            </div>
-            <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
-              review.gov_tag ? 'bg-primary/10 border-primary/20 text-primary' : 'bg-accent/30 border-border text-muted'
-            }`}>
-              {review.gov_tag ? 'Tagged' : 'Not tagged'}
-            </span>
-          </div>
-          <p className="text-xs text-muted font-normal mb-3">
-            A job counts only when the employer is government / GovTech <em>and</em> the role is relevant to this post.
-          </p>
-          {review.gov_experience.jobs.length === 0 ? (
-            <p className="text-sm text-muted font-normal">No jobs found in the sheet or resume.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {review.gov_experience.jobs.map((j, i) => {
-                const counts = j.is_government && j.role_relevant;
-                return (
-                  <li key={i} className="border border-border bg-accent/30 rounded-lg px-4 py-3">
-                    <div className="flex items-start flex-wrap justify-between gap-3">
-                      <p className="text-sm font-medium text-foreground">
-                        {j.designation ? `${j.designation}, ` : ''}{j.organisation}
-                        {j.period && <span className="text-muted font-normal"> · {j.period}</span>}
-                      </p>
-                      <span className={`text-xs font-medium shrink-0 ${counts ? 'text-primary' : 'text-muted'}`}>
-                        {counts
-                          ? 'Counts'
-                          : j.is_government
-                            ? 'Government, role not relevant'
-                            : 'Not government'}
-                      </span>
-                    </div>
-                    {j.reason && <p className="text-xs text-muted font-normal mt-1">{j.reason}</p>}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {/* Certifications listed in the CV */}
-      {(() => {
-        const certs = review.cv_certifications;
-        const screened = review.status !== 'not_evaluated';
-        return (
-          <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm">
-            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-                  <Award className="w-4 h-4 text-primary" />
-                </div>
-                <h2 className="font-semibold text-base text-foreground">Certificates mentioned in CV</h2>
-              </div>
-            </div>
-            {certs == null ? (
-              <p className="text-sm text-muted font-normal">
-                {screened
-                  ? 'No readable CV/resume was found for this candidate, so no certificates could be extracted.'
-                  : 'Certificates are extracted from the CV when the candidate is screened.'}
-              </p>
-            ) : certs.length === 0 ? (
-              <p className="text-sm text-muted font-normal">The CV does not mention any certificates.</p>
+          {review.review_note && <p className="small muted">{review.review_note}</p>}
+          <div className="row">
+            {screened ? (
+              <>
+                <button className="btn btn-primary" type="button" onClick={() => setOverrideOpen(true)}><ShieldCheck className="ic" />Override status</button>
+                <button className="btn btn-secondary" type="button" disabled={evaluate.isPending} onClick={doScreen}><RotateCcw className="ic" />{evaluate.isPending ? 'Screening…' : 'Re-screen'}</button>
+                <Link className="btn btn-ghost" to={`/candidate/${profileId}/${candidateId}/print/hr`}><Printer className="ic" />HR report</Link>
+                <Link className="btn btn-ghost" to={`/candidate/${profileId}/${candidateId}/print/brief`}><Printer className="ic" />Committee brief</Link>
+              </>
             ) : (
-              <ul className="flex flex-col gap-2">
-                {certs.map((c) => (
-                  <li key={c.name} className={`border rounded-lg px-4 py-3 flex items-start justify-between gap-3 border-border bg-accent/30`}>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-foreground">{c.name}</p>
-                      {(c.issuer || c.year) && (
-                        <p className="text-xs text-muted font-normal mt-0.5">{[c.issuer, c.year].filter(Boolean).join(' · ')}</p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <button className="btn btn-primary" type="button" disabled={evaluate.isPending} onClick={doScreen}><Play className="ic" />{evaluate.isPending ? 'Screening…' : 'Screen this candidate'}</button>
+                <button className="btn btn-secondary" type="button" onClick={() => setOverrideOpen(true)}><ShieldCheck className="ic" />Override status</button>
+              </>
             )}
           </div>
-        );
-      })()}
+          {screenError && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{screenError}</span></div>}
+        </div>
+        <div className="score-ring" role="img" aria-label={`Suitability score ${score ?? 'not available'} out of 100`}>
+          <svg viewBox="0 0 104 104" aria-hidden="true">
+            <circle cx="52" cy="52" r="44" style={{ fill: 'none', stroke: 'var(--card)', strokeWidth: 8 }} />
+            <circle cx="52" cy="52" r="44" transform="rotate(-90 52 52)"
+              style={{ fill: 'none', stroke: 'var(--foreground)', strokeWidth: 8, strokeLinecap: 'round', strokeDasharray: RING_C, strokeDashoffset: ringOn ? RING_C * (1 - (score || 0) / 100) : RING_C, transition: 'stroke-dashoffset .8s cubic-bezier(.2,.75,.25,1)' }} />
+          </svg>
+          <span><b className="num">{score ?? '—'}</b><small>Suitability</small></span>
+        </div>
+      </section>
 
-      {profile && <CompetencyProfileCard review={review} profile={profile} />}
+      <div className="tabs" role="tablist" aria-label="Candidate sections" ref={tabsRef}>
+        <span className="tab-ind" aria-hidden="true" ref={indRef} />
+        {TABS.map(([k, l]) => <button key={k} className="tab" role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
 
-      {/* Evaluation summary bar */}
-      {review.evaluations.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-success/10 border border-success/20 rounded-lg p-4 flex items-center gap-3">
-            <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
-            <div>
-              <p className="text-2xl font-bold text-success">{passCount}</p>
-              <p className="text-sm font-medium text-foreground">Passed</p>
+      {tab === 'overview' && (
+        <div className="stack-lg">
+          <div className={`verdict tone-${v.tone}`}><VIc className="ic" /><span>{v.node}</span></div>
+          {ev.length > 0 && (
+            <div className="tri">
+              <div className={`tone-${pass ? 'success' : 'neutral'}`}><CheckCircle2 className="ic" /><div><b className="num">{pass}</b><span className="small fg">Passed</span></div></div>
+              <div className={`tone-${fail ? 'danger' : 'neutral'}`}><XCircle className="ic" /><div><b className="num">{fail}</b><span className="small fg">Failed</span></div></div>
+              <div className={`tone-${rev ? 'warning' : 'neutral'}`}><HelpCircle className="ic" /><div><b className="num">{rev}</b><span className="small fg">Needs review</span></div></div>
             </div>
-          </div>
-          <div className="bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-center gap-3">
-            <XCircle className="w-5 h-5 text-danger shrink-0" />
-            <div>
-              <p className="text-2xl font-bold text-danger">{failCount}</p>
-              <p className="text-sm font-medium text-foreground">Failed</p>
-            </div>
-          </div>
-          <div className="bg-warning/10 border border-warning/20 rounded-lg p-4 flex items-center gap-3">
-            <HelpCircle className="w-5 h-5 text-warning shrink-0" />
-            <div>
-              <p className="text-2xl font-bold text-warning">{reviewCount}</p>
-              <p className="text-sm font-medium text-foreground">Needs review</p>
-            </div>
-          </div>
+          )}
+          <section className="card card-pad stack">
+            <h3 className="card-title"><User className="ic" />Candidate details</h3>
+            <dl className="dl">
+              {det(Mail, 'Email', review.email)}
+              {det(Phone, 'Phone', review.phone)}
+              {det(Calendar, 'Date of birth', review.dob ? formatDate(review.dob) : null)}
+              {det(User, 'Gender', review.gender)}
+              {det(Tag, 'Category', review.normalized_category && <>{review.normalized_category}{review.raw_category && review.raw_category !== review.normalized_category && <span className="muted" style={{ fontWeight: 400 }}> ({review.raw_category})</span>}</>)}
+              {review.ingestion_status && <div><dt>Documents</dt><dd><StatusBadge status={review.ingestion_status} /></dd></div>}
+              {review.computed_status && review.status_overridden && <div><dt>AI decision</dt><dd><StatusBadge status={review.computed_status} /></dd></div>}
+            </dl>
+          </section>
+          {profile && <CompetencyProfileCard review={review} profile={profile} />}
         </div>
       )}
 
-      {/* Criterion evaluations */}
-      <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-            <BookOpen className="w-4 h-4 text-primary" />
-          </div>
-          <h2 className="font-semibold text-base text-foreground">Criterion evaluations</h2>
-        </div>
-
-        {review.evaluations.length === 0 ? (
-          <div className="py-8 text-center flex flex-col items-center gap-2">
-            <div className="w-10 h-10 rounded-lg bg-accent border border-border flex items-center justify-center">
-              <BookOpen className="w-5 h-5 text-muted" />
-            </div>
-            <p className="text-sm font-semibold text-foreground">Not screened yet</p>
-            <p className="text-sm text-muted font-normal">Run screening from the job profile page to evaluate this candidate.</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {review.evaluations.map((ev) => (
-              <div
-                key={ev.criterion_id}
-                className={`border rounded-lg p-4 flex flex-col gap-2 transition-colors ${
-                  ev.result === 'pass' ? 'border-success/20 bg-success/5'
-                  : ev.result === 'fail' ? 'border-danger/20 bg-danger/5'
-                  : 'border-warning/20 bg-warning/5'
-                }`}
-              >
-                <div className="flex items-start flex-wrap justify-between gap-3">
-                  <div className="flex items-start gap-2 min-w-0">
-                    {RESULT_ICON[ev.result] ?? RESULT_ICON['needs_review']}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                        <span className="text-xs font-semibold px-2 py-0.5 bg-primary/10 text-primary rounded-md">{ev.criterion_type}</span>
-                        {ev.is_essential && (
-                          <span className="text-xs font-semibold px-2 py-0.5 bg-danger/10 text-danger rounded-md">Must-have</span>
-                        )}
-                      </div>
-                      <p className="text-sm font-medium text-foreground">{ev.criterion_description}</p>
+      {tab === 'criteria' && (
+        <div className="stack">
+          {ev.length === 0 ? (
+            <div className="card empty"><div className="empty-ic"><BookOpen className="ic" /></div><p className="strong">Not screened yet</p><p className="small muted">Press Screen this candidate above, or run screening from the job profile.</p></div>
+          ) : ev.map((e) => {
+            const cited = findCitedDocument(e.citation_document, review.documents);
+            const also = findReferencedDocuments(e.reasoning, review.documents).filter((d) => d.id !== cited?.id);
+            const Ic = e.result === 'pass' ? CheckCircle2 : e.result === 'fail' ? XCircle : HelpCircle;
+            return (
+              <article key={e.criterion_id} className={`card eval r-${e.result}`}>
+                <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                  <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap', minWidth: 0 }}>
+                    <Ic className={`ic ${e.result === 'pass' ? 'pass' : e.result === 'fail' ? 'fail' : 'review'}`} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row" style={{ marginBottom: 4 }}><span className="ctype">{e.criterion_type}</span>{e.is_essential && <span className="cmust">Must-have</span>}</div>
+                      <p className="small strong">{e.criterion_description}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {typeof ev.match_percentage === 'number' && ev.criterion_type === 'skill' && (
-                      <span
-                        className={`text-sm font-semibold px-3 py-1 rounded-md border ${
-                          ev.match_percentage >= 70
-                            ? 'bg-success/10 text-success border-success/20'
-                            : ev.match_percentage >= 40
-                            ? 'bg-warning/10 text-warning border-warning/20'
-                            : 'bg-danger/10 text-danger border-danger/20'
-                        }`}
-                      >
-                        Skills &amp; experience match: {ev.match_percentage}%
-                      </span>
-                    )}
-                    {typeof ev.match_percentage === 'number' && ev.criterion_type !== 'skill' && (
-                      <span
-                        className={`text-sm font-semibold px-3 py-1 rounded-md border ${
-                          ev.match_percentage >= 100
-                            ? 'bg-success/10 text-success border-success/20'
-                            : 'bg-danger/10 text-danger border-danger/20'
-                        }`}
-                      >
-                        Required experience: {ev.match_percentage}%
-                      </span>
-                    )}
-                    {(ev.criterion_type !== 'skill' || ev.is_essential) && <StatusBadge status={ev.result} />}
+                  <div className="row">
+                    {typeof e.match_percentage === 'number' && e.criterion_type === 'skill' && <span className={`badge tone-${e.match_percentage >= 70 ? 'success' : e.match_percentage >= 40 ? 'warning' : 'danger'}`}>Skills &amp; experience match: {e.match_percentage}%</span>}
+                    {typeof e.match_percentage === 'number' && e.criterion_type !== 'skill' && <span className={`badge tone-${e.match_percentage >= 100 ? 'success' : 'danger'}`}>Required experience: {e.match_percentage}%</span>}
+                    {(e.criterion_type !== 'skill' || e.is_essential) && <StatusBadge status={e.result === 'needs_review' ? 'needs_review_criterion' : e.result} />}
                   </div>
                 </div>
-                {ev.skill_marks && ev.skill_marks.length > 0 && <SkillMarksTable marks={ev.skill_marks} sectionWeight={profile?.weight_skills} />}
-                {ev.reasoning && (
-                  <p className="text-sm text-foreground font-normal leading-relaxed pl-6">{ev.reasoning}</p>
-                )}
-                {(() => {
-                  const docFileUrl = (docId: string) =>
-                    `${BASE_URL}/jd/profiles/${profileId}/candidates/${candidateId}/documents/${docId}/file`;
-                  const citedDoc = findCitedDocument(ev.citation_document, review.documents);
-                  const alsoReferenced = findReferencedDocuments(ev.reasoning, review.documents)
-                    .filter((d) => d.id !== citedDoc?.id);
+                <div className="eval-body">
+                  {e.reasoning && <p className="reason">{e.reasoning}</p>}
+                  {e.skill_marks && e.skill_marks.length > 0 && <SkillMarksTable marks={e.skill_marks} sectionWeight={profile?.weight_skills} />}
+                  {(e.citation_document || e.citation_page) && (
+                    <p className="small">Source: {cited ? <a href={docUrl(cited.id)} target="_blank" rel="noopener noreferrer" title="Open this document in a new tab">{e.citation_document || cited.original_filename}</a> : (e.citation_document || 'document')}{e.citation_page ? `, page ${e.citation_page}` : ''}</p>
+                  )}
+                  {also.length > 0 && <p className="small"><span className="muted">Documents mentioned in reasoning: </span>{also.map((d, i) => <React.Fragment key={d.id}>{i > 0 && ', '}<a href={docUrl(d.id)} target="_blank" rel="noopener noreferrer">{d.original_filename}</a></React.Fragment>)}</p>}
+                  {e.criterion_type === 'skill' && typeof e.match_percentage === 'number' && !e.is_essential && <p className="xs muted">This score ranks the candidate. It doesn’t decide eligibility.</p>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === 'experience' && (
+        <div className="stack-lg">
+          <section className="card card-pad stack">
+            <div className="row-between"><h3 className="card-title"><Landmark className="ic" />Government relevant experience</h3>{review.gov_tag ? <span className="tag tag-gov_tag">{statusLabel('gov_tag')}</span> : <span className="chip">Not tagged</span>}</div>
+            <p className="xs muted">A job counts only when the employer is government / GovTech <em>and</em> the role is relevant to this post.</p>
+            {review.gov_experience && review.gov_experience.jobs.length > 0 ? (
+              <ol className="timeline">
+                {review.gov_experience.jobs.map((j, i) => {
+                  const counts = j.is_government && j.role_relevant;
                   return (
-                    <>
-                      {(ev.citation_document || ev.citation_page) && (
-                        <p className="text-sm font-medium text-primary pl-6">
-                          Source:{' '}
-                          {citedDoc ? (
-                            <a
-                              href={docFileUrl(citedDoc.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="underline underline-offset-2 hover:text-primary/70"
-                              title="Open this document in a new tab"
-                            >
-                              {ev.citation_document || citedDoc.original_filename}
-                            </a>
-                          ) : (
-                            ev.citation_document || 'document'
-                          )}
-                          {ev.citation_page ? `, page ${ev.citation_page}` : ''}
-                        </p>
-                      )}
-                      {alsoReferenced.length > 0 && (
-                        <p className="text-sm font-medium text-primary pl-6 flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="text-muted font-normal">Documents mentioned in reasoning:</span>
-                          {alsoReferenced.map((d) => (
-                            <a
-                              key={d.id}
-                              href={docFileUrl(d.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="underline underline-offset-2 hover:text-primary/70"
-                              title="Open this document in a new tab"
-                            >
-                              {d.original_filename}
-                            </a>
-                          ))}
-                        </p>
-                      )}
-                    </>
+                    <li key={i} className={counts ? 'counts' : ''}>
+                      <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                        <p className="small strong">{j.designation ? `${j.designation}, ` : ''}{j.organisation}</p>
+                        <span className={`xs strong ${counts ? 'pass' : 'muted'}`}>{counts ? 'Counts' : j.is_government ? 'Government, role not relevant' : 'Not government'}</span>
+                      </div>
+                      {j.period && <p className="xs muted">{j.period}</p>}
+                      {j.reason && <p className="xs muted" style={{ marginTop: 2 }}>{j.reason}</p>}
+                    </li>
                   );
-                })()}
-                {ev.criterion_type === 'skill' && typeof ev.match_percentage === 'number' && !ev.is_essential && (
-                  <p className="text-xs text-muted font-normal pl-6">
-                    This score is for information only — it does not affect eligibility.
-                  </p>
-                )}
+                })}
+              </ol>
+            ) : <p className="small muted">No jobs found in the sheet or resume.</p>}
+          </section>
+          {review.resume_consistency && (
+            <section className="card card-pad stack">
+              <div className="row-between">
+                <h3 className="card-title"><Sheet className="ic" />Resume vs roster check</h3>
+                {review.resume_consistency.overall === 'inconsistent' ? <span className="badge tone-danger"><XCircle className="ic" />Mismatch found</span>
+                  : review.resume_consistency.overall === 'consistent' ? <span className="badge tone-success"><CheckCircle2 className="ic" />Consistent</span>
+                  : <span className="badge tone-neutral">Could not verify</span>}
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              <div className="tbl-wrap">
+                <table className="tbl">
+                  <thead><tr><th>Item</th><th>Roster</th><th>Resume</th><th>Verdict</th></tr></thead>
+                  <tbody>
+                    {review.resume_consistency.checks.map((k) => (
+                      <tr key={k.item}>
+                        <td className="strong">{k.item}{k.note && <p className="cell-sub">{k.note}</p>}</td>
+                        <td>{k.roster ?? '—'}</td><td>{k.resume ?? '—'}</td>
+                        <td className={`strong ${k.verdict === 'inconsistent' ? 'fail' : k.verdict === 'consistent' ? 'pass' : 'muted'}`}>{k.verdict === 'inconsistent' ? 'Mismatch' : k.verdict === 'consistent' ? 'Consistent' : 'Unverified'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === 'documents' && (
+        <div className="stack-lg">
+          <section className="card card-pad stack">
+            <h3 className="card-title"><Award className="ic" />Certificates mentioned in CV</h3>
+            {review.cv_certifications == null ? (
+              <p className="small muted">{screened ? 'No readable CV/resume was found for this candidate, so no certificates could be extracted.' : 'Certificates are extracted from the CV when the candidate is screened.'}</p>
+            ) : review.cv_certifications.length === 0 ? <p className="small muted">The CV does not mention any certificates.</p> : (
+              <ul className="list-rows">{review.cv_certifications.map((x) => <li key={x.name}><p className="small strong">{x.name}</p>{(x.issuer || x.year) && <p className="xs muted">{[x.issuer, x.year].filter(Boolean).join(' · ')}</p>}</li>)}</ul>
+            )}
+          </section>
+          <section className="card card-pad stack">
+            <div className="row-between"><h3 className="card-title"><FileText className="ic" />Documents on file</h3>{review.ingestion_status && <StatusBadge status={review.ingestion_status} />}</div>
+            {review.documents?.length ? (
+              <ul className="list-rows">{review.documents.map((d) => <li key={d.id} className="row-between"><span className="small strong">{d.original_filename}</span><a className="btn-link" href={docUrl(d.id)} target="_blank" rel="noopener noreferrer">Open<ArrowRight className="ic ic-xs" /></a></li>)}</ul>
+            ) : <p className="small muted">No documents on file.</p>}
+          </section>
+        </div>
+      )}
+
+      {overrideOpen && (
+        <Modal title="Override status" icon={<ShieldCheck className="ic" />} onClose={() => setOverrideOpen(false)}
+          footer={<><button className="btn btn-secondary" type="button" onClick={() => setOverrideOpen(false)}>Cancel</button><button className="btn btn-primary" type="submit" form="override-form" disabled={overrideStatus.isPending}>{overrideStatus.isPending ? 'Saving…' : 'Confirm override'}</button></>}>
+          <form id="override-form" className="stack" onSubmit={doOverride}>
+            <p className="small muted">Set the new status. The AI decision and your reason stay in the audit trail.</p>
+            <div className="row" role="group" aria-label="New status">
+              {OVERRIDE_OPTIONS.map((s) => <button key={s} type="button" className={`opt o-${s}`} aria-pressed={newStatus === s} onClick={() => setNewStatus(s)}>{statusLabel(s)}</button>)}
+            </div>
+            <textarea className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for override (recommended; kept in the audit trail)…" aria-label="Reason for override" />
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };
