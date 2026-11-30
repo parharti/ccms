@@ -61,9 +61,9 @@ export const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }
       <div id="shell">
         <header className={`nav ${scrolled ? 'scrolled' : ''}`} id="nav">
           <div className="nav-inner">
-            <Link className="nav-brand" to="/" aria-label="RecruitAI home">
+            <Link className="nav-brand" to="/" aria-label="Parakh home">
               <LogoMark />
-              <span>RecruitAI</span>
+              <span>Parakh</span>
             </Link>
             <nav className="nav-links" aria-label="Main">
               <NavLink className={pill} to="/" end>Home</NavLink>

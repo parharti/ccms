@@ -39,7 +39,7 @@ export const LoginPage: React.FC = () => {
         <div className="login-head">
           <LogoMark />
           <div>
-            <h1>RecruitAI Validator</h1>
+            <h1>Parakh <span className="muted" style={{ fontWeight: 500 }}>परख</span></h1>
             <p>{ORG_NAME} HR screening system</p>
           </div>
         </div>
