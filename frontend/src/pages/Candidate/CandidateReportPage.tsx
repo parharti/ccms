@@ -88,20 +88,20 @@ export const CandidateReportPage: React.FC = () => {
         <div className="max-w-[210mm] mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
           <Link
             to={`/candidate/${profileId}/${candidateId}`}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-primary"
+            className="btn-link"
           >
             <ArrowLeft className="w-4 h-4" /> Back to candidate
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to={`/candidate/${profileId}/${candidateId}/print/${reportKind === 'hr' ? 'brief' : 'hr'}`}
-              className="text-sm font-semibold px-4 py-2 rounded-lg border border-border text-foreground hover:border-primary/40"
+              className="btn btn-secondary btn-sm"
             >
               {reportKind === 'hr' ? 'Switch to committee brief' : 'Switch to HR report'}
             </Link>
             <button
               onClick={() => window.print()}
-              className="text-sm font-semibold px-4 py-2 rounded-lg bg-primary text-primary-foreground flex items-center gap-2"
+              className="btn btn-primary btn-sm"
             >
               <Printer className="w-4 h-4" /> Print / save as PDF
             </button>
