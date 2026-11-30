@@ -810,3 +810,17 @@ body:has(.step-bar) .step-pad { height: 88px; }
 .plist, .alist { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 720px) { .hrow { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 16px; } .hrow-res { display: none; } }
 .radar { display: block; width: 100%; max-width: 460px; margin: 0 auto; }
+
+/* ---------- Loading skeletons (soft shimmer; still when the OS asks for reduced motion) ---------- */
+.sk { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--track) 25%, var(--card) 50%, var(--track) 75%); background-size: 200% 100%; animation: sk-shimmer 1.4s ease-in-out infinite; }
+.sk-line { height: 12px; border-radius: 6px; }
+.sk-title { height: 28px; width: 260px; max-width: 70%; border-radius: 8px; }
+.sk-pill { height: 26px; width: 110px; border-radius: 999px; }
+.sk-btn { height: 40px; width: 140px; border-radius: 8px; }
+.sk-bar { height: 8px; border-radius: 99px; }
+.sk-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) 200px; align-items: center; gap: 16px; min-height: 72px; padding: 0 20px; border-bottom: 1px solid var(--border-soft); }
+.sk-row:last-child { border-bottom: 0; }
+.sk-stack { display: flex; flex-direction: column; gap: 8px; }
+@keyframes sk-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+@media (max-width: 720px) { .sk-row { grid-template-columns: minmax(0, 1fr) auto; } .sk-row > :nth-child(2) { display: none; } }

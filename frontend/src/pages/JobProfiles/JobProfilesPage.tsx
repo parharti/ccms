@@ -4,6 +4,7 @@ import { ArrowRight, LayoutGrid, Table2, Upload } from 'lucide-react';
 import { useJobProfiles } from '../../hooks/useJobProfiles';
 import { useDashboardSummary } from '../../hooks/useDashboard';
 import { UploadJDModal } from '../../components/UploadJDModal';
+import { ProfilesSkeleton } from '../../components/ui/Skeleton';
 import { ResultBar } from '../../components/ResultBar';
 import type { ProfileOverview } from '../../types';
 
@@ -30,6 +31,8 @@ export const JobProfilesPage: React.FC = () => {
   const setV = (v: 'cards' | 'list') => { setView(v); try { localStorage.setItem('profiles_view', v); } catch { /* ignore */ } };
   const overview = new Map((summary?.job_profiles || []).map((o) => [o.id, o]));
 
+  if (isLoading) return <ProfilesSkeleton />;
+
   return (
     <div className="stack-lg">
       <div className="page-head">
@@ -42,7 +45,6 @@ export const JobProfilesPage: React.FC = () => {
         )}
       </div>
 
-      {isLoading && <p className="small muted">Loading job profiles…</p>}
       {isError && <div className="note note-danger" role="alert"><span>Failed to load job profiles.</span></div>}
 
       {profiles && profiles.length === 0 && (

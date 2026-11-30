@@ -9,6 +9,7 @@ import { useContinueScreening, useScreeningRun, useScreeningRuns, useStartScreen
 import { CandidateUploadPanel } from '../../components/CandidateUploadPanel';
 import { AddCandidateModal } from '../../components/AddCandidateModal';
 import { RescreenDialog } from '../../components/RescreenDialog';
+import { ProfileSkeleton } from '../../components/ui/Skeleton';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { formatDateTime } from '../../lib/format';
@@ -86,7 +87,7 @@ export const ProfileDetailPage: React.FC = () => {
     if (sel && indRef.current) { indRef.current.style.width = `${sel.offsetWidth}px`; indRef.current.style.transform = `translateX(${sel.offsetLeft}px)`; }
   }, [step, profile, hasCandidates]);
 
-  if (isLoading || candidatesLoading) return <p className="small muted">Loading job profile…</p>;
+  if (isLoading || candidatesLoading) return <ProfileSkeleton />;
   if (!profile) return <p className="small fail">Job profile not found.</p>;
 
   const all = candidates ?? [];

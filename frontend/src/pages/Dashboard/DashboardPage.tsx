@@ -6,6 +6,7 @@ import { useDashboardSummary } from '../../hooks/useDashboard';
 import { useAuth } from '../../context/AuthContext';
 import { StatusBadge } from '../../components/StatusBadge';
 import { UploadJDModal } from '../../components/UploadJDModal';
+import { HomeSkeleton } from '../../components/ui/Skeleton';
 import { Num } from '../../components/ui/Num';
 import { ResultBar } from '../../components/ResultBar';
 import { useToast } from '../../components/ui/Toast';
@@ -44,7 +45,7 @@ export const DashboardPage: React.FC = () => {
     <div className="home-head"><div><h2>{greet}, {displayName(user?.email).split(' ')[0]}</h2><p className="muted">{today}</p></div></div>
   );
 
-  if (isLoading) return <div className="stack-lg">{head}<div className="card" style={{ height: 240 }} aria-busy="true" /></div>;
+  if (isLoading) return <HomeSkeleton />;
   if (isError)
     return (
       <div className="stack-lg">{head}

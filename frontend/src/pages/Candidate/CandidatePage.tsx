@@ -10,6 +10,7 @@ import { useJobProfile } from '../../hooks/useJobProfile';
 import { useCandidates } from '../../hooks/useCandidates';
 import { StatusBadge } from '../../components/StatusBadge';
 import { CompetencyProfileCard } from '../../components/CompetencyProfileCard';
+import { CandidateSkeleton } from '../../components/ui/Skeleton';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 import { formatDate, formatDateTime, statusLabel } from '../../lib/format';
@@ -114,7 +115,7 @@ export const CandidatePage: React.FC = () => {
   const prev = idx > 0 ? ranked[idx - 1] : undefined;
   const next = idx >= 0 ? ranked[idx + 1] : undefined;
 
-  if (isLoading) return <div className="stack">{[0, 1, 2].map((i) => <div key={i} className="card" style={{ height: 80 }} aria-busy="true" />)}</div>;
+  if (isLoading) return <CandidateSkeleton />;
   if (!review) return <p className="fail strong">Candidate not found.</p>;
 
   const screened = review.status !== 'not_evaluated';
