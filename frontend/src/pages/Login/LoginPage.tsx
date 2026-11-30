@@ -1,4 +1,5 @@
-import { ORG_LOGO, ORG_NAME } from '../../lib/branding';
+import { ORG_NAME } from '../../lib/branding';
+import { LogoMark } from '../../components/ui/LogoMark';
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, Loader2, LogIn } from 'lucide-react';
@@ -36,7 +37,7 @@ export const LoginPage: React.FC = () => {
       <DotGlow />
       <div className="login-card">
         <div className="login-head">
-          {ORG_LOGO ? <img src={ORG_LOGO} alt={`${ORG_NAME} logo`} className="logo-tile" /> : <div className="logo-tile">{ORG_NAME.slice(0, 3).toUpperCase()}</div>}
+          <LogoMark />
           <div>
             <h1>RecruitAI Validator</h1>
             <p>{ORG_NAME} HR screening system</p>

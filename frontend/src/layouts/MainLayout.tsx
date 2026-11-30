@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogOut, Menu, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ORG_LOGO, ORG_NAME } from '../lib/branding';
+import { LogoMark } from '../components/ui/LogoMark';
 import { displayName, initials } from '../lib/user';
 import { UploadJDModal } from '../components/UploadJDModal';
 import { ToastProvider } from '../components/ui/Toast';
@@ -62,7 +62,7 @@ export const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }
         <header className={`nav ${scrolled ? 'scrolled' : ''}`} id="nav">
           <div className="nav-inner">
             <Link className="nav-brand" to="/" aria-label="RecruitAI home">
-              {ORG_LOGO ? <img src={ORG_LOGO} alt="" className="logo-tile" /> : <span className="logo-tile" aria-hidden="true">{ORG_NAME.slice(0, 3).toUpperCase()}</span>}
+              <LogoMark />
               <span>RecruitAI</span>
             </Link>
             <nav className="nav-links" aria-label="Main">
