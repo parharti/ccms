@@ -29,17 +29,17 @@ const SOURCE_TEXT: Record<string, string> = { sheet: 'Sheet', resume: 'Resume', 
 const HR_ONLY_TAGS = new Set(['data_mismatch']);
 
 const Section: React.FC<{ title: string; children: React.ReactNode; className?: string }> = ({ title, children, className = '' }) => (
-  <section className={`break-inside-avoid ${className}`}>
-    <h2 className="text-sm font-bold uppercase tracking-wide text-primary border-b border-border pb-1 mb-2">{title}</h2>
+  <section className={className} style={{ breakInside: 'avoid' }}>
+    <h2>{title}</h2>
     {children}
   </section>
 );
 
 const Th: React.FC<{ children?: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`py-1.5 pr-3 font-semibold text-foreground ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  <th style={right ? { textAlign: 'right' } : undefined}>{children}</th>
 );
 const Td: React.FC<{ children?: React.ReactNode; right?: boolean; className?: string }> = ({ children, right, className = '' }) => (
-  <td className={`py-1.5 pr-3 align-top ${right ? 'text-right' : ''} ${className}`}>{children}</td>
+  <td style={right ? { textAlign: 'right' } : undefined} className={className}>{children}</td>
 );
 
 function skillMarks(review: CandidateReviewDetail): SkillMark[] {
@@ -69,8 +69,8 @@ export const CandidateReportPage: React.FC = () => {
   const { data: candidates } = useCandidates(profileId);
   const reportKind: ReportKind = kind === 'brief' ? 'brief' : 'hr';
 
-  if (isLoading) return <p className="p-5 sm:p-8 text-sm font-medium text-muted">Loading report…</p>;
-  if (!review) return <p className="p-5 sm:p-8 text-sm font-medium text-danger">Candidate not found.</p>;
+  if (isLoading) return <div id="report"><div className="paper" role="status" aria-busy="true"><span className="sk sk-title" /><span className="sk sk-line" style={{ width: "50%" }} /><span className="sk" style={{ height: 160 }} /></div></div>;
+  if (!review) return <p style={{ padding: 32 }} className="fail strong">Candidate not found.</p>;
 
   const screened = candidates?.filter((c) => c.status !== 'not_evaluated') ?? [];
   const rankIndex = rankCandidates(screened).findIndex((c) => c.id === review.candidate_id);
@@ -82,51 +82,38 @@ export const CandidateReportPage: React.FC = () => {
   const reportTitle = reportKind === 'hr' ? 'HR screening report' : 'Hiring committee brief';
 
   return (
-    <div className="min-h-screen bg-background print:bg-white">
+    <div id="report">
       {/* Toolbar (not printed) */}
-      <div className="print:hidden sticky top-0 z-10 bg-card border-b border-border">
-        <div className="max-w-[210mm] mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-          <Link
-            to={`/candidate/${profileId}/${candidateId}`}
-            className="btn-link"
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to candidate
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to={`/candidate/${profileId}/${candidateId}/print/${reportKind === 'hr' ? 'brief' : 'hr'}`}
-              className="btn btn-secondary btn-sm"
-            >
+      <div className="rep-bar print:hidden">
+        <div>
+          <Link to={`/candidate/${profileId}/${candidateId}`} className="btn-link"><ArrowLeft className="ic ic-sm" /> Back to candidate</Link>
+          <div className="row">
+            <Link to={`/candidate/${profileId}/${candidateId}/print/${reportKind === 'hr' ? 'brief' : 'hr'}`} className="btn btn-secondary btn-sm">
               {reportKind === 'hr' ? 'Switch to committee brief' : 'Switch to HR report'}
             </Link>
-            <button
-              onClick={() => window.print()}
-              className="btn btn-primary btn-sm"
-            >
-              <Printer className="w-4 h-4" /> Print / save as PDF
-            </button>
+            <button onClick={() => window.print()} className="btn btn-primary btn-sm"><Printer className="ic ic-sm" /> Print / save as PDF</button>
           </div>
         </div>
       </div>
 
-      <article className="max-w-[210mm] mx-auto my-6 print:my-0 bg-white text-foreground shadow-sm print:shadow-none border border-border print:border-0 rounded-lg print:rounded-none px-4 py-5 sm:px-10 sm:py-8 print:px-0 print:py-0 flex flex-col gap-5 text-[13px] leading-snug">
+      <article className="paper print:!m-0 print:!border-0 print:!shadow-none print:!p-0 print:!rounded-none">
         {/* Header */}
-        <header className="flex flex-wrap items-start justify-between gap-3 sm:gap-6 border-b-2 border-primary pb-3">
+        <header>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">{ORG_NAME} · {reportTitle}</p>
-            <h1 className="text-2xl font-bold text-foreground mt-1">{review.name || 'Unnamed candidate'}</h1>
-            <p className="text-sm text-muted mt-0.5">
+            <p className="pm" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em" }}>{ORG_NAME} · {reportTitle}</p>
+            <h1>{review.name || 'Unnamed candidate'}</h1>
+            <p className="pm">
               {profile?.title ?? 'Post'}
               {review.external_id ? ` · ID ${review.external_id}` : ''}
             </p>
           </div>
-          <div className="text-right text-xs text-muted shrink-0">
+          <div className="pm" style={{ textAlign: "right", fontSize: 11 }}>
             <p>Generated {formatDateTime(new Date().toISOString())}</p>
           </div>
         </header>
 
         {/* Outcome strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3">
+        <div className="g4">
           <Stat label="Status" value={statusLabel(review.status)} />
           <Stat label="Rank" value={rank} />
           <Stat
@@ -136,7 +123,7 @@ export const CandidateReportPage: React.FC = () => {
           <Stat label="Suitability" value={review.suitability_score != null ? `${review.suitability_score} / 100` : '—'} />
         </div>
         {(review.gov_tag || (review.review_tag && (reportKind === 'hr' || !HR_ONLY_TAGS.has(review.review_tag)))) && (
-          <div className="flex flex-wrap gap-2 -mt-2">
+          <div className="row" style={{ marginTop: -8 }}>
             {review.gov_tag && <Tag tone="primary">Government relevant experience</Tag>}
             {review.review_tag && (reportKind === 'hr' || !HR_ONLY_TAGS.has(review.review_tag)) && (
               <Tag tone="warning">{statusLabel(review.review_tag)}{review.review_note ? `: ${review.review_note}` : ''}</Tag>
@@ -151,27 +138,18 @@ export const CandidateReportPage: React.FC = () => {
 };
 
 const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="border border-border rounded-md px-3 py-2">
-    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</p>
-    <p className="text-base font-bold text-foreground mt-0.5">{value}</p>
-  </div>
+  <div className="stat"><p>{label}</p><p>{value}</p></div>
 );
 
-const Tag: React.FC<{ tone: 'primary' | 'warning'; children: React.ReactNode }> = ({ tone, children }) => (
-  <span
-    className={`text-xs font-semibold px-2 py-1 rounded-md border ${
-      tone === 'primary' ? 'border-primary/30 text-primary' : 'border-warning/40 text-warning'
-    }`}
-  >
-    {children}
-  </span>
+const Tag: React.FC<{ tone: 'primary' | 'warning'; children: React.ReactNode }> = ({ children }) => (
+  <span className="ptag">{children}</span>
 );
 
 const SkillTable: React.FC<{ marks: SkillMark[]; skillWeight?: number | null }> = ({ marks, skillWeight }) => {
   const score = skillScore(marks, skillWeight);
   return (
-    <table className="w-full">
-      <thead className="border-b border-border">
+    <table>
+      <thead>
         <tr>
           <Th>JD skill</Th>
           <Th>Candidate has</Th>
@@ -183,11 +161,11 @@ const SkillTable: React.FC<{ marks: SkillMark[]; skillWeight?: number | null }> 
       </thead>
       <tbody>
         {marks.map((m) => (
-          <tr key={m.skill} className="border-b border-border/60">
+          <tr key={m.skill}>
             <Td className="font-medium">{m.skill}</Td>
             <Td>
               {m.candidate_skill || '—'}
-              {m.reason && <span className="block text-[11px] text-muted">{m.reason}</span>}
+              {m.reason && <span className="block text-[11px] pm">{m.reason}</span>}
             </Td>
             <Td>{LEVEL_TEXT[m.level]}</Td>
             <Td>{m.source ? SOURCE_TEXT[m.source] ?? m.source : '—'}</Td>
@@ -220,13 +198,13 @@ const HrReport: React.FC<{
           <strong>{statusLabel(review.status)}</strong>
           {review.overridden_at ? ` on ${formatDateTime(review.overridden_at)}` : ''}.
         </p>
-        {review.override_reason && <p className="text-muted mt-1">Reason: {review.override_reason}</p>}
+        {review.override_reason && <p className="pm mt-1">Reason: {review.override_reason}</p>}
       </Section>
     )}
 
     <Section title="Criteria">
-      <table className="w-full">
-        <thead className="border-b border-border">
+      <table>
+        <thead>
           <tr>
             <Th>Criterion</Th>
             <Th>Result</Th>
@@ -235,9 +213,9 @@ const HrReport: React.FC<{
         </thead>
         <tbody>
           {review.evaluations.map((ev: CriterionEvaluationDetail) => (
-            <tr key={ev.criterion_id} className="border-b border-border/60">
+            <tr key={ev.criterion_id}>
               <Td className="w-[32%]">
-                <span className="text-[11px] font-semibold uppercase text-muted">
+                <span className="text-[11px] font-semibold uppercase pm">
                   {ev.criterion_type}
                   {ev.is_essential ? ' · must-have' : ''}
                 </span>
@@ -246,13 +224,13 @@ const HrReport: React.FC<{
               <Td className="whitespace-nowrap font-semibold">
                 {ev.criterion_type === 'skill' && !ev.is_essential ? 'Scored' : RESULT_TEXT[ev.result] ?? ev.result}
                 {typeof ev.match_percentage === 'number' && (
-                  <span className="block font-normal text-muted">{ev.match_percentage}%</span>
+                  <span className="block font-normal pm">{ev.match_percentage}%</span>
                 )}
               </Td>
               <Td>
                 {ev.reasoning}
                 {ev.citation_document && (
-                  <span className="block text-[11px] text-muted mt-0.5">
+                  <span className="block text-[11px] pm mt-0.5">
                     Source: {ev.citation_document}
                     {ev.citation_page ? `, page ${ev.citation_page}` : ''}
                   </span>
@@ -266,7 +244,7 @@ const HrReport: React.FC<{
 
     {marks.length > 0 && (
       <Section title="Skill marks">
-        <p className="text-[11px] text-muted mb-1.5">
+        <p className="text-[11px] pm mb-1.5">
           Same skill = 1, related skill = {relatedMark}, not found = 0; multiplied by the weight HR set for each
           skill. Points ÷ possible points = skills %, and that % of the skills weight gives the marks.
         </p>
@@ -276,11 +254,11 @@ const HrReport: React.FC<{
 
     {review.gov_experience && (
       <Section title="Government relevant experience">
-        <p className="text-[11px] text-muted mb-1.5">
+        <p className="text-[11px] pm mb-1.5">
           A job counts only when the employer is government / GovTech and the role is relevant to this post.
         </p>
-        <table className="w-full">
-          <thead className="border-b border-border">
+        <table>
+          <thead>
             <tr>
               <Th>Job</Th>
               <Th>Period</Th>
@@ -291,11 +269,11 @@ const HrReport: React.FC<{
           </thead>
           <tbody>
             {review.gov_experience.jobs.map((j, i) => (
-              <tr key={i} className="border-b border-border/60">
+              <tr key={i}>
                 <Td>
                   {j.designation ? `${j.designation}, ` : ''}
                   {j.organisation}
-                  {j.reason && <span className="block text-[11px] text-muted">{j.reason}</span>}
+                  {j.reason && <span className="block text-[11px] pm">{j.reason}</span>}
                 </Td>
                 <Td className="whitespace-nowrap">{j.period ?? '—'}</Td>
                 <Td>{j.is_government ? 'Yes' : 'No'}</Td>
@@ -310,8 +288,8 @@ const HrReport: React.FC<{
 
     {review.resume_consistency && (
       <Section title="Sheet vs resume check">
-        <table className="w-full">
-          <thead className="border-b border-border">
+        <table>
+          <thead>
             <tr>
               <Th>Item</Th>
               <Th>Sheet</Th>
@@ -321,10 +299,10 @@ const HrReport: React.FC<{
           </thead>
           <tbody>
             {review.resume_consistency.checks.map((c) => (
-              <tr key={c.item} className="border-b border-border/60">
+              <tr key={c.item}>
                 <Td className="font-medium">
                   {c.item}
-                  {c.note && <span className="block text-[11px] text-muted font-normal">{c.note}</span>}
+                  {c.note && <span className="block text-[11px] pm font-normal">{c.note}</span>}
                 </Td>
                 <Td>{c.roster ?? '—'}</Td>
                 <Td>{c.resume ?? '—'}</Td>
@@ -345,7 +323,7 @@ const HrReport: React.FC<{
             <li key={i}>
               {c.name}
               {[c.issuer, c.year].filter(Boolean).length > 0 && (
-                <span className="text-muted"> ({[c.issuer, c.year].filter(Boolean).join(', ')})</span>
+                <span className="pm"> ({[c.issuer, c.year].filter(Boolean).join(', ')})</span>
               )}
             </li>
           ))}
@@ -375,16 +353,16 @@ const PanelBrief: React.FC<{ review: CandidateReviewDetail; marks: SkillMark[] }
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-5">
+      <div className="g2">
         <Section title="Work history">
           {jobs.length === 0 ? (
-            <p className="text-muted">Not available.</p>
+            <p className="pm">Not available.</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {jobs.map((j, i) => (
                 <li key={i}>
                   <span className="font-medium">{j.designation ?? 'Role not stated'}</span>, {j.organisation}
-                  {j.period && <span className="text-muted"> · {j.period}</span>}
+                  {j.period && <span className="pm"> · {j.period}</span>}
                   {j.is_government && j.role_relevant && <span className="text-primary font-semibold"> · Govt</span>}
                 </li>
               ))}
@@ -403,13 +381,13 @@ const PanelBrief: React.FC<{ review: CandidateReviewDetail; marks: SkillMark[] }
                 </span>
               </li>
             ))}
-            {experience.length + education.length === 0 && <li className="text-muted">No experience or education criteria.</li>}
+            {experience.length + education.length === 0 && <li className="pm">No experience or education criteria.</li>}
           </ul>
         </Section>
       </div>
 
       <Section title="Technical skills">
-        <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-4">
+        <div className="g3">
           <SkillColumn title={`Has (${strong.length})`} items={strong.map((m) => m.skill)} />
           <SkillColumn
             title={`Related only (${partial.length})`}
@@ -427,7 +405,7 @@ const PanelBrief: React.FC<{ review: CandidateReviewDetail; marks: SkillMark[] }
 
       <Section title="Points to probe in the interview">
         {probes.length === 0 ? (
-          <p className="text-muted">No gaps found in the screening.</p>
+          <p className="pm">No gaps found in the screening.</p>
         ) : (
           <ol className="list-decimal pl-5 flex flex-col gap-1">
             {probes.map((p, i) => (
@@ -438,7 +416,7 @@ const PanelBrief: React.FC<{ review: CandidateReviewDetail; marks: SkillMark[] }
       </Section>
 
       <Section title="Panel notes">
-        <div className="h-24 border border-border rounded-md" />
+        <div className="notes-box" />
       </Section>
     </>
   );
@@ -446,9 +424,9 @@ const PanelBrief: React.FC<{ review: CandidateReviewDetail; marks: SkillMark[] }
 
 const SkillColumn: React.FC<{ title: string; items: string[] }> = ({ title, items }) => (
   <div>
-    <p className="text-xs font-semibold text-muted mb-1">{title}</p>
+    <p className="text-xs font-semibold pm mb-1">{title}</p>
     {items.length === 0 ? (
-      <p className="text-muted">—</p>
+      <p className="pm">—</p>
     ) : (
       <ul className="flex flex-col gap-0.5">
         {items.map((s) => (
@@ -460,11 +438,9 @@ const SkillColumn: React.FC<{ title: string; items: string[] }> = ({ title, item
 );
 
 const SignOff: React.FC = () => (
-  <section className="break-inside-avoid grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 pt-8">
+  <section className="g3" style={{ paddingTop: 28, breakInside: 'avoid' }}>
     {['Screened by', 'Verified by', 'Date'].map((label) => (
-      <div key={label} className="border-t border-foreground/60 pt-1 text-xs text-muted">
-        {label}
-      </div>
+      <div key={label} className="sign">{label}</div>
     ))}
   </section>
 );

@@ -824,3 +824,8 @@ body:has(.step-bar) .step-pad { height: 88px; }
 @keyframes sk-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 @media (max-width: 720px) { .sk-row { grid-template-columns: minmax(0, 1fr) auto; } .sk-row > :nth-child(2) { display: none; } }
+
+/* Tabs scroll sideways instead of being cut off on narrow screens */
+.tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { white-space: nowrap; flex: none; }
