@@ -1,121 +1,99 @@
-import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { Sidebar } from '../components/Sidebar';
-import { Moon, Sun, WifiOff } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { ChevronDown, LogOut, Menu, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { BASE_URL } from '../lib/api';
+import { ORG_LOGO, ORG_NAME } from '../lib/branding';
+import { displayName, initials } from '../lib/user';
+import { UploadJDModal } from '../components/UploadJDModal';
+import { ToastProvider } from '../components/ui/Toast';
 
-interface MainLayoutProps {
-  children: React.ReactNode;
-}
+type Theme = 'light' | 'dark';
+const THEME_KEY = 'ihmcl_theme';
 
-const ROUTE_TITLES: { pattern: RegExp; title: string; subtitle: string }[] = [
-  { pattern: /^\/$/, title: 'Dashboard', subtitle: 'Live overview of all screening activity.' },
-  { pattern: /^\/recruitment\/[^/]+\//, title: 'Candidate review', subtitle: 'Detailed criterion-by-criterion breakdown.' },
-  { pattern: /^\/recruitment\/[^/]+$/, title: 'Job profile', subtitle: 'Manage criteria, upload candidates, and run screening.' },
-  { pattern: /^\/recruitment$/, title: 'Job profiles', subtitle: 'All active job profiles and JD uploads.' },
-  { pattern: /^\/candidate\//, title: 'Candidate review', subtitle: 'Criterion evaluations and HR override.' },
-  { pattern: /^\/reports\//, title: 'Screening results', subtitle: 'Filtered candidate results and Excel export.' },
-  { pattern: /^\/settings$/, title: 'Preferences', subtitle: 'Account and appearance settings.' },
-];
-
-function useRouteTitle(pathname: string) {
-  for (const { pattern, title, subtitle } of ROUTE_TITLES) {
-    if (pattern.test(pathname)) return { title, subtitle };
-  }
-  return { title: 'RecruitAI Validator', subtitle: '' };
-}
-
-function useBackendStatus() {
-  const [online, setOnline] = useState<boolean | null>(null);
-
+/** Light is always the default; dark is only the manual toggle, remembered here. */
+function useTheme() {
+  const [theme, setTheme] = useState<Theme>(() => {
+    try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
+  });
   useEffect(() => {
-    let cancelled = false;
-    const check = async () => {
-      try {
-        const res = await fetch(`${BASE_URL}/`, { credentials: 'include' });
-        if (!cancelled) setOnline(res.ok);
-      } catch {
-        if (!cancelled) setOnline(false);
-      }
-    };
-    check();
-    const id = setInterval(check, 30_000);
-    return () => { cancelled = true; clearInterval(id); };
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* ignore */ }
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))] as const;
+}
+
+export const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, logout } = useAuth();
+  const location = useLocation();
+  const [theme, toggleTheme] = useTheme();
+  const [menu, setMenu] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [jd, setJd] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setMenu(false); setMobile(false); window.scrollTo(0, 0); }, [location.pathname]);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    const onDoc = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setMenu(false); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('mousedown', onDoc);
+    return () => { window.removeEventListener('scroll', onScroll); document.removeEventListener('mousedown', onDoc); };
   }, []);
 
-  return online;
-}
-
-export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
-  const { user } = useAuth();
-  const location = useLocation();
-  const { title, subtitle } = useRouteTitle(location.pathname);
-  const backendOnline = useBackendStatus();
-
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    (localStorage.getItem('ihmcl_theme') as 'light' | 'dark') || 'light'
+  const dark = theme === 'dark';
+  const accountItems = (
+    <>
+      <div className="menu-head"><span className="avatar">{initials(user?.email)}</span><span><b>{displayName(user?.email)}</b><small>{user?.email}</small></span></div>
+      <div className="menu-sep" role="separator" />
+      <Link className="menu-item" role="menuitem" to="/settings"><Settings className="ic ic-sm" /><span>Preferences</span></Link>
+      <button className="menu-item" role="menuitemcheckbox" aria-checked={dark} type="button" onClick={toggleTheme}>
+        {dark ? <Sun className="ic ic-sm" /> : <Moon className="ic ic-sm" />}<span>Dark mode</span><span className="switch" aria-hidden="true"><i /></span>
+      </button>
+      <div className="menu-sep" role="separator" />
+      <button className="menu-item danger" role="menuitem" type="button" onClick={() => logout()}><LogOut className="ic ic-sm" /><span>Sign out</span></button>
+    </>
   );
-
-  useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('ihmcl_theme', theme);
-  }, [theme]);
-
-  const displayName = user?.email ? user.email.split('@')[0] : 'HR';
+  const pill = ({ isActive }: { isActive: boolean }) => 'nav-pill' + (isActive ? ' active' : '');
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
-      <Sidebar />
-
-      <div className="flex-1 min-w-0 pb-20 lg:pb-0 lg:pl-64 flex flex-col min-h-screen">
-        {/* Header */}
-        <header className="min-h-14 lg:h-16 bg-card/80 backdrop-blur border-b border-border px-4 py-2 lg:px-8 lg:py-0 flex items-center justify-between gap-3 sticky top-0 z-10">
-          <div className="flex flex-col justify-center min-w-0">
-            <h2 className="font-bold text-foreground text-base lg:text-xl leading-tight truncate">{title}</h2>
-            {subtitle && <p className="hidden sm:block text-sm text-muted font-normal leading-tight mt-0.5 truncate">{subtitle}</p>}
-          </div>
-
-          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
-            {/* Backend status — only shown once resolved */}
-            {backendOnline === true && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-success/10 border border-success/20 text-success text-xs font-semibold">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-success" />
-                </span>
-                Connected
+    <ToastProvider>
+      <div id="shell">
+        <header className={`nav ${scrolled ? 'scrolled' : ''}`} id="nav">
+          <div className="nav-inner">
+            <Link className="nav-brand" to="/" aria-label="RecruitAI home">
+              {ORG_LOGO ? <img src={ORG_LOGO} alt="" className="logo-tile" /> : <span className="logo-tile" aria-hidden="true">{ORG_NAME.slice(0, 3).toUpperCase()}</span>}
+              <span>RecruitAI</span>
+            </Link>
+            <nav className="nav-links" aria-label="Main">
+              <NavLink className={pill} to="/" end>Home</NavLink>
+              <NavLink className={pill} to="/recruitment">Job profiles</NavLink>
+            </nav>
+            <div className="nav-right">
+              <button className="btn btn-primary btn-sm nav-upload" type="button" onClick={() => setJd(true)}><Plus className="ic ic-sm" />Upload JD</button>
+              <div className="menu-wrap" ref={wrap}>
+                <button className="avatar-btn" type="button" aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" onClick={() => setMenu((m) => !m)}>
+                  <span className="avatar">{initials(user?.email)}</span><ChevronDown className="ic ic-sm" />
+                </button>
+                {menu && <div className="menu" role="menu">{accountItems}</div>}
               </div>
-            )}
-            {backendOnline === false && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-danger/10 border border-danger/20 text-danger text-xs font-semibold">
-                <WifiOff className="w-3 h-3" />
-                Offline
-              </div>
-            )}
-
-            {/* Theme toggle */}
-            <button
-              onClick={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
-              className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm font-medium hover:bg-accent transition-colors"
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {theme === 'dark'
-                ? <Sun className="w-4 h-4 text-amber-400" />
-                : <Moon className="w-4 h-4 text-muted" />}
-              <span className="hidden sm:inline">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-            </button>
-
-            <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-xs shadow-sm uppercase">
-              {displayName.slice(0, 2)}
+              <button className="btn btn-ghost btn-icon nav-burger" type="button" aria-expanded={mobile} aria-label="Open menu" onClick={() => setMobile((m) => !m)}><Menu className="ic" /></button>
             </div>
           </div>
+          {mobile && (
+            <div className="mobile-menu">
+              <NavLink className={pill} to="/" end>Home</NavLink>
+              <NavLink className={pill} to="/recruitment">Job profiles</NavLink>
+              <button className="btn btn-primary" type="button" onClick={() => { setMobile(false); setJd(true); }}><Plus className="ic ic-sm" />Upload JD</button>
+              <div className="menu-sep" />
+              <div className="mobile-user">{accountItems}</div>
+            </div>
+          )}
         </header>
-
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
+        <main className="content" id="page">{children}</main>
       </div>
-    </div>
+      {jd && <UploadJDModal onClose={() => setJd(false)} />}
+    </ToastProvider>
   );
 };
 

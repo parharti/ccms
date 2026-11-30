@@ -57,38 +57,23 @@ export function statusLabel(status?: string | null): string {
   return STATUS_LABEL[status] || status.replace(/_/g, ' ');
 }
 
-/** Tailwind class fragments for the four candidate-status buckets + criterion pass/fail. */
+export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
+
+const TONE: Record<string, Tone> = {
+  eligible: 'success', pass: 'success', matched: 'success', verified: 'success', completed: 'success', fetched: 'success',
+  strong_exception: 'success', eligible_with_exception: 'success', documents_complete: 'success',
+  not_eligible: 'danger', fail: 'danger', mismatch: 'danger', rejected: 'danger', failed: 'danger', no_documents_found: 'danger',
+  needs_review: 'warning', close_miss: 'warning', data_mismatch: 'warning', low_confidence: 'warning', documents_incomplete: 'warning',
+  stopped: 'warning', no_link: 'warning', needs_review_criterion: 'warning',
+  // In-progress states are blue, never amber, so they can't be mistaken for Needs review.
+  running: 'info', stopping: 'info', fetching: 'info',
+};
+
+export function statusToneName(status?: string | null): Tone {
+  return (status && TONE[status]) || 'neutral';
+}
+
+/** Badge tone class (see redesign.css .tone-*). */
 export function statusTone(status?: string | null): string {
-  switch (status) {
-    case 'eligible':
-    case 'pass':
-    case 'matched':
-    case 'verified':
-    case 'completed':
-    case 'fetched':
-    case 'strong_exception':
-    case 'eligible_with_exception':
-      return 'bg-success/15 text-success border-success/20';
-    case 'gov_tag':
-      return 'bg-primary/10 text-primary border-primary/20';
-    case 'not_eligible':
-    case 'fail':
-    case 'mismatch':
-    case 'rejected':
-    case 'failed':
-      return 'bg-danger/15 text-danger border-danger/20';
-    case 'needs_review':
-    case 'close_miss':
-    case 'data_mismatch':
-    case 'low_confidence':
-    case 'documents_incomplete':
-    case 'running':
-    case 'stopping':
-    case 'stopped':
-    case 'fetching':
-    case 'no_link':
-      return 'bg-warning/15 text-warning border-warning/20';
-    default:
-      return 'bg-muted/15 text-muted border-border';
-  }
+  return `tone-${statusToneName(status)}`;
 }

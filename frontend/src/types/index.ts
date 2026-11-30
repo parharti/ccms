@@ -363,9 +363,23 @@ export interface RecentScreeningRun {
   failed_count: number;
   started_at: string;
   completed_at?: string | null;
+  /** Stopped/crashed runs: candidates the run never reached (what Resume screens). */
+  remaining_candidates?: number | null;
+}
+
+/** One job profile's own numbers for Home (never summed across profiles). */
+export interface ProfileOverview {
+  id: string;
+  title: string;
+  method_of_recruitment?: string | null;
+  candidate_count: number;
+  status_counts: Record<string, number>;
+  last_activity: string;
+  active_run?: RecentScreeningRun | null;
 }
 
 export interface DashboardSummary {
+  job_profiles?: ProfileOverview[];
   total_job_profiles: number;
   total_candidates: number;
   candidates_by_status: Record<string, number>;

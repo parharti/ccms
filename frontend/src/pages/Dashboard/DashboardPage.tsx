@@ -1,93 +1,130 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { PlayCircle, XCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Briefcase, ChevronRight, FileText, Loader2, Play, Upload, XCircle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardSummary } from '../../hooks/useDashboard';
+import { useAuth } from '../../context/AuthContext';
 import { StatusBadge } from '../../components/StatusBadge';
+import { UploadJDModal } from '../../components/UploadJDModal';
+import { Num } from '../../components/ui/Num';
+import { ResultBar } from '../../components/ResultBar';
+import { useToast } from '../../components/ui/Toast';
 import { formatDateTime } from '../../lib/format';
+import { displayName } from '../../lib/user';
+import { api } from '../../lib/api';
+import type { ProfileOverview } from '../../types';
 
-// Skeleton shimmer block
-const Skeleton: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`animate-pulse rounded-lg bg-border/60 ${className}`} />
-);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const isActive = (s: string) => s === 'running' || s === 'stopping';
 
-function DashboardSkeleton() {
-  return (
-    <div className="bg-card border border-border rounded-lg p-4 sm:p-6 flex flex-col gap-4">
-      <Skeleton className="h-4 w-48" />
-      {[...Array(5)].map((_, i) => (
-        <div key={i} className="py-3 flex items-center gap-3 border-b border-border/50">
-          <div className="flex-1">
-            <Skeleton className="h-3 w-full mb-1.5" />
-            <Skeleton className="h-2.5 w-24" />
-          </div>
-          <Skeleton className="h-5 w-12 rounded-md" />
-        </div>
-      ))}
-    </div>
-  );
+/** One plain status line per post. Only amber (needs review) and blue (screening) use colour. */
+function homeStatus(p: ProfileOverview): React.ReactNode {
+  const c = p.status_counts;
+  if (p.active_run)
+    return <span className="hs hs-info"><Loader2 className="ic ic-xs spin" />Screening {p.active_run.processed_count}/{p.active_run.total_candidates}</span>;
+  if (!p.candidate_count) return <span className="hs">No candidates yet</span>;
+  if (c.needs_review) return <span className="hs hs-warn num"><Num value={c.needs_review} /> {c.needs_review === 1 ? 'needs' : 'need'} review</span>;
+  if (c.not_evaluated) return <span className="hs num"><Num value={c.not_evaluated} /> not screened</span>;
+  return <span className="hs hs-ok num"><Num value={c.eligible || 0} /> eligible</span>;
 }
 
 export const DashboardPage: React.FC = () => {
   const { data, isLoading, isError, error } = useDashboardSummary();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [jd, setJd] = useState(false);
+  const [resuming, setResuming] = useState<string | null>(null);
 
-  if (isLoading) return <DashboardSkeleton />;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const head = (
+    <div className="home-head"><div><h2>{greet}, {displayName(user?.email).split(' ')[0]}</h2><p className="muted">{today}</p></div></div>
+  );
 
-  if (isError) {
+  if (isLoading) return <div className="stack-lg">{head}<div className="card" style={{ height: 240 }} aria-busy="true" /></div>;
+  if (isError)
     return (
-      <div className="p-5 bg-danger/10 border border-danger/20 text-danger rounded-lg text-sm font-semibold flex items-start gap-3">
-        <XCircle className="w-5 h-5 shrink-0 mt-0.5" />
-        <div>
-          <p className="font-bold">Could not load the dashboard</p>
-          <p className="font-normal mt-0.5 text-sm opacity-80">{(error as Error)?.message || 'Unknown error'}</p>
-        </div>
+      <div className="stack-lg">{head}
+        <div className="note note-danger" role="alert"><XCircle className="ic" /><div><b>Could not load Home</b><p className="small">{(error as Error)?.message || 'Unknown error'}</p></div></div>
+      </div>
+    );
+
+  const profiles = (data!.job_profiles || []).slice(0, 6);
+  // Running runs first, then the newest; a cap of 5, not a target.
+  const runs = [...data!.recent_screening_runs]
+    .sort((a, b) => Number(isActive(b.status)) - Number(isActive(a.status)) || +new Date(b.started_at) - +new Date(a.started_at))
+    .slice(0, 5);
+
+  if (!data!.job_profiles?.length) {
+    return (
+      <div className="stack-lg">
+        {head}
+        <section className="card empty home-empty">
+          <div className="empty-ic"><FileText className="ic" /></div>
+          <p className="strong">Upload your first JD</p>
+          <p className="small muted">We read the job description and set up the criteria for you.</p>
+          <button className="btn btn-primary" type="button" onClick={() => setJd(true)}><Upload className="ic ic-sm" />Upload JD</button>
+        </section>
+        {jd && <UploadJDModal onClose={() => setJd(false)} />}
       </div>
     );
   }
 
-  const runs = data!.recent_screening_runs;
+  const resume = async (profileId: string, runId: string) => {
+    setResuming(runId);
+    try {
+      await api.post(`/jd/profiles/${profileId}/screening-runs/${runId}/continue`);
+      qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      navigate(`/recruitment/${profileId}`);
+    } catch {
+      toast('Could not resume', 'Something went wrong. Please try again.', 'danger');
+    } finally {
+      setResuming(null);
+    }
+  };
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4 sm:p-6 shadow-sm flex flex-col gap-4">
-      <div className="flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-          <PlayCircle className="w-4 h-4 text-primary" />
-        </div>
-        <h2 className="font-semibold text-base text-foreground">Previous screening runs</h2>
-      </div>
-
-      {runs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
-          <div className="w-10 h-10 rounded-lg bg-accent border border-border flex items-center justify-center">
-            <PlayCircle className="w-5 h-5 text-muted" />
-          </div>
-          <p className="text-sm font-semibold text-foreground">No screening runs yet</p>
-          <p className="text-sm text-muted font-normal">
-            Upload candidates to a job profile and run screening to see results here.
-          </p>
-          <Link to="/recruitment" className="mt-1 text-sm font-semibold text-primary hover:underline">
-            Go to Job Profiles →
-          </Link>
-        </div>
-      ) : (
-        <div className="flex flex-col divide-y divide-border">
-          {runs.map((r) => (
-            <Link
-              key={r.id}
-              to={`/recruitment/${r.job_profile_id}`}
-              className="py-3 flex items-center justify-between gap-3 hover:opacity-75 transition-opacity"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground truncate">{r.job_profile_title}</p>
-                <p className="text-sm text-muted font-normal mt-0.5">
-                  {formatDateTime(r.started_at)} · {r.processed_count}/{r.total_candidates} processed
-                  {r.failed_count > 0 && <span className="text-danger"> · {r.failed_count} failed</span>}
-                </p>
-              </div>
-              <StatusBadge status={r.status} />
-            </Link>
+    <div className="stack-lg">
+      {head}
+      <section className="card">
+        <div className="card-head"><h3 className="card-title"><Briefcase className="ic" />Job profiles</h3></div>
+        <ul className="plist">
+          {profiles.map((p) => (
+            <li key={p.id}>
+              <Link className="hrow" to={`/recruitment/${p.id}`}>
+                <span className="hrow-main"><b>{p.title}</b><small>{p.candidate_count ? plural(p.candidate_count, 'candidate') : p.method_of_recruitment || 'Job profile'}</small></span>
+                <span className="hrow-res">{p.candidate_count ? <span className="hrow-bar"><ResultBar counts={p.status_counts} total={p.candidate_count} /></span> : null}</span>
+                <span className="hrow-cta">{homeStatus(p)}<ChevronRight className="ic muted" /></span>
+              </Link>
+            </li>
           ))}
-        </div>
-      )}
+        </ul>
+        <div className="home-foot"><Link className="btn-link" to="/recruitment">View all job profiles <ArrowRight className="ic ic-sm" /></Link></div>
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h3 className="card-title"><Play className="ic" />Recent activity</h3></div>
+        {runs.length ? (
+          <ul className="alist">
+            {runs.map((r) => (
+              <li key={r.id} className="xrow">
+                <Link className="xrow-main" to={`/recruitment/${r.job_profile_id}`}>
+                  <b>{r.job_profile_title}</b><StatusBadge status={r.status} />
+                  <span className="small muted num">{r.processed_count}/{r.total_candidates} · {formatDateTime(r.started_at)}</span>
+                </Link>
+                {r.status === 'stopped' && !!r.remaining_candidates && (
+                  <button className="btn btn-secondary btn-sm" type="button" disabled={resuming === r.id} onClick={() => resume(r.job_profile_id, r.id)}>
+                    {resuming === r.id ? <Loader2 className="ic ic-sm spin" /> : <Play className="ic ic-sm" />}{resuming === r.id ? 'Resuming…' : 'Resume'}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : <div className="empty"><p className="small muted">No screening runs yet.</p></div>}
+      </section>
     </div>
   );
 };
