@@ -2,16 +2,17 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Award, BookOpen, Calendar, CheckCircle2, ChevronRight, FileText, HelpCircle, Info, Landmark,
-  Mail, Phone, Play, Printer, RotateCcw, ShieldCheck, Sheet, Tag, User, XCircle,
+  Mail, Phone, Play, Printer, RotateCcw, ShieldCheck, Sheet, Tag, Trash2, User, XCircle,
 } from 'lucide-react';
 import { useCandidateReview, useOverrideStatus } from '../../hooks/useReview';
 import { useEvaluateCandidate } from '../../hooks/useScreening';
 import { useJobProfile } from '../../hooks/useJobProfile';
-import { useCandidates } from '../../hooks/useCandidates';
+import { useCandidates, useDeleteCandidate } from '../../hooks/useCandidates';
 import { StatusBadge } from '../../components/StatusBadge';
 import { CompetencyProfileCard } from '../../components/CompetencyProfileCard';
 import { CandidateSkeleton } from '../../components/ui/Skeleton';
 import { Modal } from '../../components/ui/Modal';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { formatDate, formatDateTime, statusLabel } from '../../lib/format';
 import { BASE_URL } from '../../lib/api';
@@ -92,6 +93,8 @@ export const CandidatePage: React.FC = () => {
   const { data: profile } = useJobProfile(profileId);
   const { data: allCands } = useCandidates(profileId);
   const navigate = useNavigate();
+  const deleteCandidate = useDeleteCandidate(profileId);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const toast = useToast();
 
   const [tab, setTab] = useState<TabKey>('overview');
@@ -186,6 +189,7 @@ export const CandidatePage: React.FC = () => {
                 <button className="btn btn-secondary" type="button" onClick={() => setOverrideOpen(true)}><ShieldCheck className="ic" />Override status</button>
               </>
             )}
+            <button className="btn btn-ghost" type="button" style={{ color: 'var(--danger)' }} onClick={() => setDeleteOpen(true)}><Trash2 className="ic" />Delete candidate</button>
           </div>
           {screenError && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{screenError}</span></div>}
         </div>
@@ -349,6 +353,25 @@ export const CandidatePage: React.FC = () => {
             <textarea className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for override (recommended; kept in the audit trail)…" aria-label="Reason for override" />
           </form>
         </Modal>
+      )}
+      {deleteOpen && (
+        <ConfirmDialog
+          title={`Delete ${review.name || 'this candidate'}?`}
+          confirm="Delete candidate"
+          busy={deleteCandidate.isPending}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            try {
+              await deleteCandidate.mutateAsync(candidateId!);
+              toast('Candidate deleted');
+              navigate(`/recruitment/${profileId}`);
+            } catch (err: any) {
+              setDeleteOpen(false);
+              toast('Could not delete', err?.detail || err?.message || 'Unknown error', 'danger');
+            }
+          }}
+          body="Their documents and screening results are removed permanently. Other candidates stay. This cannot be undone."
+        />
       )}
     </div>
   );

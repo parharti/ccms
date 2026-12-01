@@ -482,3 +482,50 @@ def delete_all_candidates(profile_id: str, run_id: Optional[str] = None, db: Ses
             pass
 
     return {"deleted": len(candidate_ids)}
+
+
+@router.delete("/{candidate_id}")
+def delete_one_candidate(profile_id: str, candidate_id: str, db: Session = Depends(get_db)):
+    """Deletes a single candidate: their documents (rows and files on disk)
+    and criterion evaluations. The profile, other candidates and run
+    history stay untouched."""
+    candidate = (
+        db.query(Candidate)
+        .filter(Candidate.id == candidate_id, Candidate.job_profile_id == profile_id)
+        .first()
+    )
+    if not candidate:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+
+    active_run = (
+        db.query(ScreeningRun)
+        .filter(ScreeningRun.job_profile_id == profile_id, ScreeningRun.status.in_(("running", "stopping")))
+        .first()
+    )
+    if active_run:
+        raise HTTPException(
+            status_code=409,
+            detail="A screening run is in progress for this profile. Wait for it to finish before deleting a candidate.",
+        )
+
+    document_dirs = {
+        os.path.dirname(path)
+        for (path,) in db.query(CandidateDocument.file_path)
+        .filter(CandidateDocument.candidate_id == candidate_id)
+        .all()
+    }
+    db.query(CriterionEvaluation).filter(CriterionEvaluation.candidate_id == candidate_id).delete(
+        synchronize_session=False
+    )
+    db.query(CandidateDocument).filter(CandidateDocument.candidate_id == candidate_id).delete(
+        synchronize_session=False
+    )
+    db.delete(candidate)
+    db.commit()
+
+    for directory in document_dirs:
+        try:
+            shutil.rmtree(directory)
+        except OSError:
+            pass
+    return {"deleted": 1}

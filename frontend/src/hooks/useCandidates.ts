@@ -107,3 +107,16 @@ export function useUploadResumesZip(profileId?: string) {
     onSuccess: () => invalidateResumeData(queryClient, profileId),
   });
 }
+
+/** Deletes one candidate with their documents and results. */
+export function useDeleteCandidate(profileId?: string) {
+  const queryClient = useQueryClient();
+  return useMutation<{ deleted: number }, Error, string>({
+    mutationFn: (candidateId: string) => api.delete(`/jd/profiles/${profileId}/candidates/${candidateId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['candidates', profileId] });
+      queryClient.invalidateQueries({ queryKey: ['results', profileId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+    },
+  });
+}
