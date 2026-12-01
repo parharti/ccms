@@ -3,9 +3,11 @@ Auth endpoints -- login, logout, and current-user check.
 """
 
 import os
+import time
+from collections import defaultdict, deque
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,23 @@ from app.services.auth_service import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Brute-force guard: after MAX_FAILED wrong passwords for the same email from
+# the same address within WINDOW seconds, further attempts get 429 until the
+# window passes. Kept in memory (resets on restart; per worker process).
+MAX_FAILED = int(os.getenv("LOGIN_MAX_FAILED", "5"))
+WINDOW = int(os.getenv("LOGIN_LOCK_SECONDS", "900"))
+_failed: dict[tuple[str, str], deque] = defaultdict(deque)
+
+
+def _recent_failures(key: tuple[str, str]) -> deque:
+    q = _failed[key]
+    cutoff = time.monotonic() - WINDOW
+    while q and q[0] < cutoff:
+        q.popleft()
+    if not q:
+        _failed.pop(key, None)
+    return q
+
 
 class LoginRequest(BaseModel):
     email: str
@@ -33,16 +52,24 @@ class UserOut(BaseModel):
 
 
 @router.post("/login", response_model=UserOut)
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
+    key = (email, request.client.host if request.client else "unknown")
+    if len(_recent_failures(key)) >= MAX_FAILED:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed attempts. Try again in {WINDOW // 60} minutes.",
+        )
     user = db.query(HRUser).filter(HRUser.email == email).first()
 
     if not user or not verify_password(payload.password, user.password_hash):
         # Deliberately a generic error ("invalid email or password") --
         # not revealing whether the email exists makes account
         # enumeration attacks harder.
+        _failed[key].append(time.monotonic())
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    _failed.pop(key, None)
     token = create_session_token(user.id, user.email)
     response.set_cookie(
         key=COOKIE_NAME,
