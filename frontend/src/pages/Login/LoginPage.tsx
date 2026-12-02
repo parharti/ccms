@@ -1,15 +1,16 @@
-import { LogoMark } from '../../components/ui/LogoMark';
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, Loader2, LogIn } from 'lucide-react';
+import { AlertTriangle, Check, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth, ApiError } from '../../context/AuthContext';
-import { DotGlow } from '../../components/ui/DotGlow';
+import { LogoMark } from '../../components/ui/LogoMark';
+import { ShortlistDemo } from '../../components/ui/ShortlistDemo';
 
 export const LoginPage: React.FC = () => {
   const { status, login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
@@ -32,32 +33,41 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div id="login">
-      <DotGlow />
-      <div className="login-card">
-        <div className="login-head">
-          <LogoMark />
-          <div>
-            <h1>Parakh <span className="muted" style={{ fontWeight: 500 }}>परख</span></h1>
-            <p>HR screening system</p>
+    <div className="lg">
+      <main className="lg-left">
+        <div className="lg-card">
+          <div className="lg-brand">
+            <LogoMark className="lg-logo" />
+            <h1>Parakh<span>परख</span></h1>
           </div>
+          <p className="lg-lead">Sign in to continue.</p>
+          <form onSubmit={handleSubmit} className="lg-form" noValidate>
+            <label className="lg-label" htmlFor="login-email">HR email
+              <input id="login-email" className="lg-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="hr@example.gov.in" required />
+            </label>
+            <label className="lg-label" htmlFor="login-password">Password
+              <span className="lg-pw">
+                <input id="login-password" className="lg-input" type={showPw ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" required />
+                <button type="button" className="lg-eye" onClick={() => setShowPw((s) => !s)} aria-label={showPw ? 'Hide password' : 'Show password'} aria-pressed={showPw}>
+                  {showPw ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </span>
+            </label>
+            {error && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{error}</span></div>}
+            <button className="lg-go" type="submit" disabled={submitting}>
+              {signedIn ? <><Check className="ic" />Signed in</> : submitting ? <><Loader2 className="ic spin" />Signing in…</> : 'Sign in'}
+            </button>
+          </form>
+          <p className="lg-note">Need access? Contact your administrator.</p>
         </div>
-        <form onSubmit={handleSubmit} className="stack" noValidate>
-          <div className="field">
-            <label htmlFor="login-email" className="label">HR email</label>
-            <input id="login-email" className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="hr@example.gov.in" required />
-          </div>
-          <div className="field">
-            <label htmlFor="login-password" className="label">Password</label>
-            <input id="login-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
-          </div>
-          {error && <div className="note note-danger" role="alert"><AlertTriangle className="ic" /><span>{error}</span></div>}
-          <button className="btn btn-primary" type="submit" disabled={submitting} style={{ width: '100%' }}>
-            {signedIn ? <><Check className="ic" />Signed in</> : submitting ? <><Loader2 className="ic spin" />Signing in…</> : <><LogIn className="ic" />Sign in</>}
-          </button>
-        </form>
-        <p className="login-note">HR accounts are provisioned by an admin via <code>scripts/create_hr_user.py</code>. There's no self-signup by design.</p>
-      </div>
+      </main>
+      <aside className="lg-right">
+        <div className="lg-stage">
+          <h2>Every candidate checked. Every score explained.</h2>
+          <p className="lg-sub">Parakh matches each candidate to your JD, scores them, and shows its reasons. You shortlist faster and fairer, and you make the final call.</p>
+          <ShortlistDemo />
+        </div>
+      </aside>
     </div>
   );
 };
