@@ -1,4 +1,4 @@
-/* Parakh redesign: ported from docs/mockup (index.html <style>). Tokens use the same names as the old index.css. */
+/* Parakh redesign: ported from the approved design mockup. Tokens use the same names as the old index.css. */
 
 /* Layout: app shell = open sidebar (248px, collapsible) + content column; Login and the printable
    reports sit outside the shell. Tokens follow docs/ui-redesign-plan.md section 3 (Cal.com, adapted);
@@ -786,7 +786,7 @@ body:has(.step-bar) .step-pad { height: 88px; }
 .home-empty { padding: 48px 20px; gap: 8px; }
 @media (max-width: 720px) { .hrow { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 16px; } .hrow-res { display: none; } }
 
-/* ---------- Home (docs/mockup index.html) ---------- */
+/* ---------- Home  ---------- */
 .home-head > div { min-width: 0; }
 .hrow { width: 100%; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) 200px; align-items: center; gap: 16px; min-height: 72px; padding: 0 20px; border: 0; border-bottom: 1px solid var(--border-soft); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; text-decoration: none; }
 .hrow:hover { background: var(--soft); }

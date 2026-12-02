@@ -1,5 +1,5 @@
 @import "tailwindcss";
-/* Design tokens, base styles and shared component classes (ported from docs/mockup). */
+/* Design tokens, base styles and shared component classes. */
 @import "./redesign.css";
 
 @theme {
