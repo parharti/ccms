@@ -4,7 +4,6 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { useCandidateReview } from '../../hooks/useReview';
 import { useJobProfile } from '../../hooks/useJobProfile';
 import { useCandidates } from '../../hooks/useCandidates';
-import { ORG_NAME } from '../../lib/branding';
 import { formatDateTime, statusLabel } from '../../lib/format';
 import { rankCandidates } from '../../lib/ranking';
 import { formatSkillScore, skillScore } from '../../lib/skillScore';
@@ -100,7 +99,7 @@ export const CandidateReportPage: React.FC = () => {
         {/* Header */}
         <header>
           <div>
-            <p className="pm" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em" }}>{ORG_NAME} · {reportTitle}</p>
+            <p className="pm" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em" }}>{reportTitle}</p>
             <h1>{review.name || 'Unnamed candidate'}</h1>
             <p className="pm">
               {profile?.title ?? 'Post'}

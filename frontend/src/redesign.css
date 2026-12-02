@@ -169,7 +169,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .cell-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
 /* ---------- Login ---------- */
-#login { position: relative; min-height: 100%; display: grid; place-items: center; overflow: hidden; padding-block: 48px 120px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+#login { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; overflow: hidden; padding-block: 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .login-card { position: relative; width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-lg); padding: 32px; display: flex; flex-direction: column; gap: 24px; }
 .login-head { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }

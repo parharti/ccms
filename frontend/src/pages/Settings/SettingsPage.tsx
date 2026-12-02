@@ -1,4 +1,3 @@
-import { ORG_NAME } from '../../lib/branding';
 import React from 'react';
 import { Info, LogOut, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -27,7 +26,7 @@ export const SettingsPage: React.FC = () => {
         <section className="card card-pad stack">
           <h2 className="card-title"><Info className="ic" />About</h2>
           <p className="small"><span className="strong">Parakh</span> <span className="muted">· version 0.2.0</span></p>
-          <p className="small muted">{ORG_NAME}'s recruitment screening system. It turns a JD into screening criteria, checks every candidate against them, and lets HR review, override and export the results.</p>
+          <p className="small muted">Parakh is a recruitment screening system. It turns a JD into screening criteria, checks every candidate against them, and lets HR review, override and export the results.</p>
         </section>
       </div>
       <TemplateManager />

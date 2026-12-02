@@ -1,4 +1,3 @@
-import { ORG_NAME } from '../../lib/branding';
 import { LogoMark } from '../../components/ui/LogoMark';
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -40,7 +39,7 @@ export const LoginPage: React.FC = () => {
           <LogoMark />
           <div>
             <h1>Parakh <span className="muted" style={{ fontWeight: 500 }}>परख</span></h1>
-            <p>{ORG_NAME} HR screening system</p>
+            <p>HR screening system</p>
           </div>
         </div>
         <form onSubmit={handleSubmit} className="stack" noValidate>
